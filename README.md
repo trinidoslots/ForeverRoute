@@ -6,8 +6,10 @@ A step-by-step leveling guide addon for **WoW Forever**. It shows the next step 
 
 - Guide window with the current step, quest objectives and progress
 - Missing quests: when a step needs a quest that is not in your log (or whose pre-quest is missing), a card offers a route to get it (a detour that returns to the guide) or to skip it, and lists the later quests you may miss. Uses Questie's database when installed; `/fr missed` lists skipped quests
+- Flight-path-aware steps: a "Fly to ..." step is hidden while you have not learned the flight path of that place, and a step that leads you to its flight master on foot (and teaches the flight path) is shown instead. `/fr fp` shows how the guide reads your flight paths
 - Hearthstone-aware steps: a "Hearth to ..." step is hidden while your hearthstone is bound elsewhere or cooling down, and a travel step to the same place (flight path or on foot) is shown instead. `/fr bind` shows how the guide reads your hearthstone
 - `/fr quests` lists quests in your log that the rest of the guide no longer mentions
+- Attunements & Keys (guide menu): the quickest way to get attuned to Onyxia, Molten Core, Blackwing Lair and Naxxramas, and to get the Upper Blackrock Spire, Blackrock Depths, Dire Maul and Scholomance keys
 - Waypoint arrow, world map pins and minimap pins
 - Name plate icons for the enemies and NPCs the current step needs
 - Optional quest automation (accept, turn in, gossip) and an inventory/junk manager
@@ -25,7 +27,7 @@ An addon cannot look up the newest version on the internet, so ForeverRoute user
 
 ## Checking the guides (for the author)
 
-`node tools/Audit-Guides.js` reads every bundled guide the way the addon does (class / race / faction tags, `#include` ranges, `#next` routes) and reports mismatches: hearthstone steps with no way to reach their place, `#completewith` labels that do not exist, quests accepted but never turned in, unknown commands and directives, and (with `--langs`) translations that fell out of step. `--emit-hearth-areas` regenerates `HearthAreas.lua`. Reviewed findings go into `tools/audit-allow.json`. The guide files themselves stay as RestedXP wrote them; fixes for their quirks live in the engine (`Parser.lua`, `Hearth.lua`).
+`node tools/Audit-Guides.js` reads every bundled guide the way the addon does (class / race / faction tags, `#include` ranges, `#next` routes) and reports mismatches: hearthstone steps with no way to reach their place, `#completewith` labels that do not exist, quests accepted but never turned in, flight paths a `.fly` step needs but the route never learns, unknown commands and directives, and (with `--langs`) translations that fell out of step. `--emit-flight-places` regenerates `FlightPlaces.lua` (where the guides teach each flight path) and `--emit-hearth-areas` regenerates `HearthAreas.lua`. Reviewed findings go into `tools/audit-allow.json`. The guide files themselves stay as RestedXP wrote them; fixes for their quirks live in the engine (`Parser.lua`, `Hearth.lua`).
 
 ## Releasing (for the author)
 

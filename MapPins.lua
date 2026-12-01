@@ -125,6 +125,19 @@ end
 -- later steps fade a little.
 local PURPLE = { 206 / 210, 123 / 210, 1 }
 
+-- The minimap scrolls smoothly and the pins library moves our frames to fractional offsets every frame. A
+-- FontString snaps its glyphs to whole screen pixels by default, so the number would jump while everything around
+-- it (the map, Questie's marks, EllesmereUI's unsnapped textures) glides. Questie turns snapping off on its
+-- textures for the same reason. The flag belongs to the object; it is set again after every style change.
+local snapSupported = nil
+local function Unsnap(fs)
+	if snapSupported == false then return end
+	if not (fs.SetSnapToPixelGrid and fs.SetTexelSnappingBias) then snapSupported = false return end
+	pcall(fs.SetSnapToPixelGrid, fs, false)
+	pcall(fs.SetTexelSnappingBias, fs, 0)
+	snapSupported = true
+end
+
 local function Style(f, pin, small)
 	local size = pin.current and (small and 10 or 14) or (small and 8 or 11)
 	local file = FR.FontFile and FR.FontFile(true) or FONT
@@ -134,6 +147,7 @@ local function Style(f, pin, small)
 	local w = math.max(f.num:GetStringWidth() or 8, f.num:GetStringHeight() or 8) + 2
 	f:SetSize(w, (f.num:GetStringHeight() or 8) + 2)
 	f:SetAlpha(pin.current and 1 or math.max(0.6, 0.9 - (pin.order - 1) * 0.06))
+	Unsnap(f.num)
 end
 
 local function Decorate(f)
@@ -141,6 +155,7 @@ local function Decorate(f)
 	f.num:SetFont(FONT, 10, "OUTLINE")
 	f.num:SetPoint("CENTER", 0, 0)
 	f.num:SetShadowOffset(0, 0)
+	Unsnap(f.num)
 end
 
 -- Placing the numbers -------------------------------------------------------------------
@@ -372,6 +387,19 @@ function FR:RefreshMapPins()
 	routeLines = (ForeverRouteDB and self.current) and CollectLines() or {}
 	lastLineScale = nil
 	pcall(DrawLines)
+end
+
+-- /fr pins: how the numbers are drawn (for bug reports about jerky numbers).
+function FR:PrintPins()
+	local probe = CreateFrame("Frame"):CreateFontString()
+	local api = (probe.SetSnapToPixelGrid and probe.SetTexelSnappingBias) and "yes" or "NO"
+	local rotate = GetCVar and GetCVar("rotateMinimap") == "1"
+	local shape = GetMinimapShape and GetMinimapShape() or "none"
+	local shown = 0
+	for _, f in ipairs(miniIcons) do if f.pin and f:IsShown() then shown = shown + 1 end end
+	self:Print(string.format("numbers: unsnapped text %s (set on the numbers: %s); minimap scale %.2f, shape %s, rotating %s; "
+		.. "world map pins %d, minimap pins %d (%d on the minimap now)", api, tostring(snapSupported),
+		Minimap and Minimap:GetScale() or 0, tostring(shape), tostring(rotate), #worldPins, #minimapPins, shown))
 end
 
 -- For tests: the world map pins as { label, current, steps }.

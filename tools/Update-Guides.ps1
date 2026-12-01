@@ -42,6 +42,12 @@ foreach ($loc in @("deDE", "esES", "frFR", "ptBR", "zhCN")) {
 	$maps += @{ From = "lang\Guides-$loc\forever";       To = "$loc\forever";  Locale = $loc }
 	$maps += @{ From = "lang\Guides-$loc\SurvivalGuide"; To = "$loc\survival"; Locale = $loc }
 }
+# The attunement and key guides (Onyxia, Molten Core, UBRS / BRD / DM / Scholomance keys ...) are one file
+# next to the other guides, not a folder: "Only" takes just that file.
+$maps += @{ From = "Guides"; To = "enUS\endgame"; Locale = "enUS"; Only = "Classic-Attunements.lua" }
+foreach ($loc in @("deDE", "esES", "frFR", "ptBR", "zhCN")) {
+	$maps += @{ From = "lang\Guides-$loc"; To = "$loc\endgame"; Locale = $loc; Only = "Classic-Attunements.lua" }
+}
 
 $enHeader = 'local L = GetLocale() if L and RXP.enabledLocale[L] then return end'
 # if GetLocale() ~= "deDE" then return end        (esES also allows esMX)
@@ -51,7 +57,8 @@ $changed = 0; $same = 0; $new = 0
 foreach ($m in $maps) {
 	$srcDir = Join-Path $Source $m.From
 	if (-not (Test-Path $srcDir)) { throw "Missing source folder: $srcDir" }
-	foreach ($f in Get-ChildItem $srcDir -Recurse -File -Filter *.lua) {
+	$files = if ($m.Only) { @(Get-Item (Join-Path $srcDir $m.Only)) } else { Get-ChildItem $srcDir -Recurse -File -Filter *.lua }
+	foreach ($f in $files) {
 		$rel = $f.FullName.Substring($srcDir.Length).TrimStart('\')
 		# "RestedXP-Skyborne V2.lua" is an #internal test version: RestedXP's Forever bundle does not load it.
 		if ($f.BaseName -match ' V2$') { continue }

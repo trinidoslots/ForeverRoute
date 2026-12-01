@@ -23,7 +23,9 @@ local function Wanted()
 	for _, s in ipairs(steps) do
 		if not FR:IsStepSkipped(s) then
 			for _, e in ipairs(s.elements) do
-				if e.kind == "accept" and e.qid then accept[e.qid] = true
+				if e.kind == "accept" and e.qid then
+					accept[e.qid] = true
+					for _, id in ipairs(e.qids or {}) do accept[id] = true end   -- ".acceptmultiple"
 				elseif e.kind == "turnin" and e.qid then turnin[e.qid] = true end
 			end
 		end

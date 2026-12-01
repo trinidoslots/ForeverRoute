@@ -268,7 +268,12 @@ function FR:GameState(step, e)
 	if k == "bank" and e.items and #e.items > 0 and FR.BankLineDone then
 		return FR.BankLineDone(e) and true or false, true
 	end
-	if k == "accept" then return FR.IsOnQuest(e.qid) or FR.IsQuestCompleted(e.qid), true end
+	if k == "accept" then
+		for _, id in ipairs(e.qids or { e.qid }) do   -- ".acceptmultiple": any of the ids will do
+			if FR.IsOnQuest(id) or FR.IsQuestCompleted(id) then return true, true end
+		end
+		return false, true
+	end
 	if k == "turnin" then
 		if FR.IsQuestCompleted(e.qid) then return true, true end
 		-- ".turnin -id": nothing to hand in when the quest is not in the log.
@@ -319,6 +324,8 @@ function FR:GameState(step, e)
 		if rank == nil then return false, false end
 		return (rank >= e.level) ~= e.reverse, true
 	end
+	-- ".fp <place>": a flight path the character already has needs no visit to the flight master (Flight.lua).
+	if k == "fp" and e.dest and FR.FlightVerdict and FR.FlightVerdict(e.dest) == true then return true, true end
 	if MARK_KINDS[k] then return false, true end
 	return false, false
 end
@@ -406,6 +413,12 @@ local function CondFails(e)
 		-- The travel step that stands in for a hearthstone step: it is passed while the hearthstone can
 		-- be used (or when nothing is known), shown when it is bound elsewhere or on cooldown.
 		return not FR.HearthUnusable(e)
+	elseif c == "fpknown" then
+		-- A "Fly to <place>" step is passed while the flight path of the place is not learned (the step added
+		-- after it, "fpmissing", takes over); nothing is hidden while that is not known.
+		return FR.FlightUnusable(e)
+	elseif c == "fpmissing" then
+		return not FR.FlightUnusable(e)
 	elseif c == "aura" then
 			return FR.HasAura(e.aura, e.unit) ~= e.reverse
 	elseif c == "zoneskip" then
@@ -442,8 +455,13 @@ function FR:UnavailableReason(step)
 		local done, completable = self:ElementState(step, e)
 		if completable and not done and e.kind ~= "goto" then
 			if e.kind ~= "accept" then return nil end
-			local ok, w, l = FR.QuestAvailable(e.qid)
-			if ok then return nil end
+			local avail, w, l = false, nil, nil
+			for _, id in ipairs(e.qids or { e.qid }) do   -- ".acceptmultiple": one available id is enough
+				local ok, w2, l2 = FR.QuestAvailable(id)
+				if ok then avail = true break end
+				w, l = w or w2, l or l2
+			end
+			if avail then return nil end
 			why, level = why or w, level or l
 		end
 	end
@@ -529,6 +547,8 @@ local COND_TEXT = {
 	showwhiledead = function() return "you are not dead" end,
 	bindlocation = function(e) return e.reverse and "hearthstone bound elsewhere" or "hearthstone already set there" end,
 	hsfallback = function() return "hearthstone can be used" end,
+	fpknown = function() return "flight path not learned yet" end,
+	fpmissing = function() return "flight path known" end,
 	aura = function(e) return e.reverse and "aura is missing" or "aura is active" end,
 	zoneskip = function() return "zone does not fit" end,
 	subzoneskip = function() return "area does not fit" end,
@@ -1143,7 +1163,10 @@ function FR:OnInteract(npcID, kind)
 	local changed = false
 	for _, step in ipairs(self:GetActiveSteps()) do
 		for _, e in ipairs(step.elements) do
-			if wanted[e.kind] and (not e.npc or e.npc == npcID) and not self:IsMarked(step, e) then
+			-- (the flight path line of an added step is done when the flight master of its place was opened:
+			-- Flight.lua notes that, any other flight master does not count)
+			if wanted[e.kind] and (not e.npc or e.npc == npcID) and not (e.generated and e.kind == "fp")
+				and not self:IsMarked(step, e) then
 				self:SetMarked(step, e, true)
 				changed = true
 			end
@@ -1249,6 +1272,8 @@ local function GroupRank(group)
 	if group == FR.IMPORT_GROUP then return 4 end   -- imported guides come last
 	if group:find("Forever") and not group:find("Dungeon") then return 1 end
 	if group:find("Forever") then return 2 end
+	-- Attunement and key guides (all languages name the group differently; the English twin's name wins).
+	if group == "RestedXP Endgame Guides" then return 3.5 end
 	return 3
 end
 

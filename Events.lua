@@ -60,15 +60,28 @@ local function AutoFly()
 	if not list then return end
 	local state = Enum and Enum.FlightPathState
 	local names = FR.FLIGHT_NODES and FR.FLIGHT_NODES[UnitFactionGroup("player") or ""]
-	local want = e.dest:upper()
+	local want, wantName = {}, e.dest:upper()
+	for _, n in ipairs(FR.FlightNodesFor(e.dest)) do want[n.id] = true end   -- (also the guides' misspelled names, Flight.lua)
 	for _, node in ipairs(list) do
 		local usable = not state or (node.state ~= state.Unreachable and node.state ~= state.Current)
 		local name = (names and names[node.nodeID]) or (GetLocale() == "enUS" and node.name) or nil
-		if usable and node.slotIndex and name and name:upper():find(want, 1, true) then
+		local hit = want[node.nodeID] or (name and name:upper():find(wantName, 1, true))
+		if usable and node.slotIndex and hit then
 			TakeTaxiNode(node.slotIndex)
 			return
 		end
 	end
+end
+
+-- The flight map is open: note which flight paths the character has learned (Flight.lua), then fly if a step asks.
+local function OnTaxiMap()
+	if C_TaxiMap and C_TaxiMap.GetAllTaxiNodes and C_Map and C_Map.GetBestMapForUnit then
+		local map = C_Map.GetBestMapForUnit("player")
+		local list = map and C_TaxiMap.GetAllTaxiNodes(map)
+		local e = OpenFlyElement()
+		if list then FR.RecordTaxi(list, e and e.dest) end
+	end
+	AutoFly()
 end
 
 local ev = CreateFrame("Frame")
@@ -127,6 +140,7 @@ local function OnLogin()
 
 	for _, e in ipairs(PROGRESS) do Register(e) end
 	Register("PLAYER_ENTERING_WORLD")   -- the error log goes in front of handlers other addons set
+	Register("NEW_TAXI_PATH")
 	for e in pairs(INTERACT) do Register(e) end
 	for e in pairs(WINDOWS) do Register(e) end
 	-- Own spell casts only (hearthstone, spells a step asks for).
@@ -165,7 +179,13 @@ ev:SetScript("OnEvent", function(_, event, ...)
 	if event == "PLAYER_ENTERING_WORLD" then
 		FR.InstallErrorLog()
 		FR.Safe("bind", FR.RecordBind)
+		FR.Safe("flights", FR.ProbeTaxi)
 		FR:QueueRefresh()   -- zone / instance changed
+		return
+	end
+	if event == "NEW_TAXI_PATH" then
+		-- a flight path was just learned: the map lists it a moment later
+		C_Timer.After(0.5, function() FR.Safe("flights", FR.ProbeTaxi) FR:QueueRefresh() end)
 		return
 	end
 	local window = WINDOWS[event]
@@ -181,7 +201,7 @@ ev:SetScript("OnEvent", function(_, event, ...)
 	end
 	if INTERACT[event] then
 		FR:OnInteract(InteractNpcID(), INTERACT[event])
-		if event == "TAXIMAP_OPENED" then FR.Safe("auto fly", AutoFly) end
+		if event == "TAXIMAP_OPENED" then FR.Safe("auto fly", OnTaxiMap) end
 		if event ~= "HEARTHSTONE_BOUND" then return end
 		-- the player stands in the inn now: remember what the game calls the place (Hearth.lua)
 		FR.hearthJustBound = true
@@ -232,6 +252,8 @@ local HELP = {
 	{ "/fr report", "report a problem with the current step (text to copy)" },
 	{ "/fr import", "add a guide from its text" },
 	{ "/fr bind", "where the hearthstone is bound and how the guide reads it (for bug reports)" },
+	{ "/fr pins", "how the step numbers on the maps are drawn (for bug reports)" },
+	{ "/fr fp", "which flight paths you have learned and how the guide reads them (for bug reports)" },
 	{ "/fr quests", "quests in your log that the rest of the guide no longer mentions" },
 	{ "/fr missed [clear]", "list the quests you skipped from the missing-quest card, or forget them" },
 	{ "/fr version", "your version and the newest one other ForeverRoute users run" },
@@ -318,6 +340,10 @@ SlashCmdList.FOREVERROUTE = function(msg)
 		FR:OpenImport()
 	elseif cmd == "bind" or cmd == "hearth" then
 		FR:PrintBind()
+	elseif cmd == "pins" then
+		FR:PrintPins()
+	elseif cmd == "fp" or cmd == "flights" or cmd == "flight" then
+		FR:PrintFlights()
 	elseif cmd == "quests" or cmd == "orphans" then
 		FR:PrintOrphans()
 	elseif cmd == "missed" or cmd == "skipped" then

@@ -21,12 +21,15 @@ FlightData.lua
 Locale.lua
 NpcNames.lua
 Conditions.lua
+CoordFixes.lua
 Parser.lua
 Engine.lua
 History.lua
 MissingQuest.lua
 HearthAreas.lua
 Hearth.lua
+FlightPlaces.lua
+Flight.lua
 Orphans.lua
 FlatMenu.lua
 Waypoint.lua

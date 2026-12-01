@@ -420,6 +420,7 @@ local DE = {
 	["Mage Route"] = "Magier-Route",
 	["Mage AoE Route (Advanced)"] = "Magier-AoE-Route (Fortgeschritten)",
 	["Riverglades (Standalone)"] = "Riverglades (Eigenständig)",
+	["Attunements & Keys"] = "Zugänge & Schlüssel",
 	["Level %s"] = "Stufe %s",
 	["%s (English)"] = "%s (Englisch)",
 	-- Settings (sidebar layout) and the new options
@@ -441,6 +442,16 @@ local DE = {
 	["Your hearthstone cannot take you to %s now (set elsewhere or cooling down). Travel there by flight path or on foot."] =
 		"Dein Ruhestein bringt dich gerade nicht nach %s (anderswo gesetzt oder in der Abklingzeit). Reise per Flugroute oder zu Fuß dorthin.",
 	["where the hearthstone is bound and how the guide reads it (for bug reports)"] = "wo der Ruhestein gebunden ist und wie der Guide ihn liest (für Fehlerberichte)",
+	-- Flight paths (Flight.lua)
+	["Travel step when a flight path is missing"] = "Reiseschritt, wenn eine Flugroute fehlt",
+	["A \"Fly to ...\" step is hidden while you have not learned the flight path of that place, and a step that sends you to its flight master on foot is shown instead. /fr fp shows how the guide reads your flight paths."] =
+		"Ein „Flug nach …“-Schritt wird ausgeblendet, solange du die Flugroute dieses Ortes nicht kennst; stattdessen erscheint ein Schritt, der dich zu Fuß zu seinem Flugmeister schickt. /fr fp zeigt, wie der Guide deine Flugrouten liest.",
+	["You have not learned the flight path of %s, so you cannot fly there. Travel there on foot and talk to the flight master %s to learn it."] =
+		"Du kennst die Flugroute nach %s nicht und kannst deshalb nicht dorthin fliegen. Reise zu Fuß dorthin und sprich mit dem Flugmeister %s, um sie zu lernen.",
+	["You have not learned the flight path of %s, so you cannot fly there. Travel there on foot and talk to its flight master to learn it."] =
+		"Du kennst die Flugroute nach %s nicht und kannst deshalb nicht dorthin fliegen. Reise zu Fuß dorthin und sprich mit dem Flugmeister, um sie zu lernen.",
+	["how the step numbers on the maps are drawn (for bug reports)"] = "wie die Schrittnummern auf den Karten gezeichnet werden (für Fehlerberichte)",
+	["which flight paths you have learned and how the guide reads them (for bug reports)"] = "welche Flugrouten du kennst und wie der Guide sie liest (für Fehlerberichte)",
 	["quests in your log that the rest of the guide no longer mentions"] = "Quests im Questlog, die der restliche Guide nicht mehr erwähnt",
 	["Quests in your log that the next %d guide(s) do not mention: %d"] = "Quests im Questlog, die die nächsten %d Guide(s) nicht erwähnen: %d",
 	-- Missing quests (MissingQuest.lua)
@@ -516,6 +527,8 @@ local DE = {
 	["Withdrew %s"] = "Abgeholt: %s",
 	["The bank has no room left."] = "In der Bank ist kein Platz mehr.",
 	["Your bags have no room left."] = "In deinen Taschen ist kein Platz mehr.",
+	["Could not move %s: %s"] = "%s konnte nicht verschoben werden: %s",
+	["the game refused it"] = "das Spiel hat es abgelehnt",
 	-- Inventory Manager
 	["Inventory"] = "Inventar",
 	["Inventory Manager"] = "Inventarverwaltung",
@@ -643,6 +656,11 @@ local GROUPS = {
 	["RestedXP ADV AoE Alliance Mage"] = "Mage AoE Route (Advanced)",
 	["RestedXP ADV AoE Allianz Magier"] = "Mage AoE Route (Advanced)",
 	["RestedXP Riverglades (A)"] = "Riverglades (Standalone)", ["RestedXP Riverglades (H)"] = "Riverglades (Standalone)",
+	["RestedXP Endgame Guides"] = "Attunements & Keys",
+	["RestedXP Guías de Contenido de Nivel Máximo"] = "Attunements & Keys",
+	["RestedXP Guides Endgame"] = "Attunements & Keys",
+	["Guias de Fim de Jogo"] = "Attunements & Keys",
+	["RestedXP 终局指南"] = "Attunements & Keys",
 	["Imported guides"] = "Imported guides",
 }
 

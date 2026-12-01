@@ -34,6 +34,7 @@
 	<Script file="deDE\survival\H-Classic-Horde-1-13_Mulgore.lua"/>
 	<Script file="deDE\survival\H-Classic-Horde-13-15_Silverpine.lua"/>
 	<Script file="deDE\survival\H-Classic-Horde-15-23_Barrens.lua"/>
+	<Script file="deDE\endgame\Classic-Attunements.lua"/>
 	<Script file="esES\forever\Alliance-1-10_NightElf.lua"/>
 	<Script file="esES\forever\Alliance-1-13_Human.lua"/>
 	<Script file="esES\forever\Alliance-1-14_DwarfGnome.lua"/>
@@ -68,6 +69,7 @@
 	<Script file="esES\survival\H-Classic-Horde-1-13_Mulgore.lua"/>
 	<Script file="esES\survival\H-Classic-Horde-13-15_Silverpine.lua"/>
 	<Script file="esES\survival\H-Classic-Horde-15-23_Barrens.lua"/>
+	<Script file="esES\endgame\Classic-Attunements.lua"/>
 	<Script file="frFR\forever\Alliance-1-10_NightElf.lua"/>
 	<Script file="frFR\forever\Alliance-1-13_Human.lua"/>
 	<Script file="frFR\forever\Alliance-1-14_DwarfGnome.lua"/>
@@ -102,6 +104,7 @@
 	<Script file="frFR\survival\H-Classic-Horde-1-13_Mulgore.lua"/>
 	<Script file="frFR\survival\H-Classic-Horde-13-15_Silverpine.lua"/>
 	<Script file="frFR\survival\H-Classic-Horde-15-23_Barrens.lua"/>
+	<Script file="frFR\endgame\Classic-Attunements.lua"/>
 	<Script file="ptBR\forever\Alliance-1-10_NightElf.lua"/>
 	<Script file="ptBR\forever\Alliance-1-13_Human.lua"/>
 	<Script file="ptBR\forever\Alliance-1-14_DwarfGnome.lua"/>
@@ -136,6 +139,7 @@
 	<Script file="ptBR\survival\H-Classic-Horde-1-13_Mulgore.lua"/>
 	<Script file="ptBR\survival\H-Classic-Horde-13-15_Silverpine.lua"/>
 	<Script file="ptBR\survival\H-Classic-Horde-15-23_Barrens.lua"/>
+	<Script file="ptBR\endgame\Classic-Attunements.lua"/>
 	<Script file="zhCN\forever\Alliance-1-10_NightElf.lua"/>
 	<Script file="zhCN\forever\Alliance-1-13_Human.lua"/>
 	<Script file="zhCN\forever\Alliance-1-14_DwarfGnome.lua"/>
@@ -170,6 +174,7 @@
 	<Script file="zhCN\survival\H-Classic-Horde-1-13_Mulgore.lua"/>
 	<Script file="zhCN\survival\H-Classic-Horde-13-15_Silverpine.lua"/>
 	<Script file="zhCN\survival\H-Classic-Horde-15-23_Barrens.lua"/>
+	<Script file="zhCN\endgame\Classic-Attunements.lua"/>
 	<Script file="enUS\forever\Alliance-1-10_NightElf.lua"/>
 	<Script file="enUS\forever\Alliance-1-13_Human.lua"/>
 	<Script file="enUS\forever\Alliance-1-14_DwarfGnome.lua"/>
@@ -204,4 +209,5 @@
 	<Script file="enUS\survival\H-Classic-Horde-1-13_Mulgore.lua"/>
 	<Script file="enUS\survival\H-Classic-Horde-13-15_Silverpine.lua"/>
 	<Script file="enUS\survival\H-Classic-Horde-15-23_Barrens.lua"/>
+	<Script file="enUS\endgame\Classic-Attunements.lua"/>
 </Ui>

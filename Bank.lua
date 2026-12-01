@@ -58,6 +58,21 @@ function Bag.Pickup(bag, slot)
 	if f then f(bag, slot) end
 end
 
+-- Right-click: with the bank open the game moves the item to a place it accepts (bags -> bank, bank -> bags).
+function Bag.Use(bag, slot)
+	local f = Container("UseContainerItem")
+	if not f then return false end
+	return (pcall(f, bag, slot))
+end
+
+-- The bag families an item may go into (0 = only ordinary bags).
+function Bag.ItemFamily(id)
+	local f = (C_Item and C_Item.GetItemFamily) or GetItemFamily
+	if not f then return 0 end
+	local ok, fam = pcall(f, id)
+	return ok and type(fam) == "number" and fam or 0
+end
+
 local NUM_BAGS = NUM_BAG_SLOTS or 4
 Bag.FIRST = BACKPACK_CONTAINER or 0
 Bag.LAST = NUM_BAG_FRAMES or NUM_BAGS
@@ -150,8 +165,10 @@ local function Wanted()
 	return any and want or nil
 end
 
--- A slot that was tried five times without the item leaving it is left alone until the bank is opened again.
-local tries, blocked = {}, {}
+-- A slot whose item did not leave it after MAX_TRIES moves is left alone until the bank is opened again.
+-- rejected["id:bag"]: a bag that refused that item (only the pick-up-and-drop fallback chooses bags itself).
+local MAX_TRIES = 4
+local tries, blocked, rejected = {}, {}, {}
 
 -- The next stack to move: { bag, slot, id, count, deposit = bool } or nil.
 local function NextMove(want)
@@ -179,17 +196,20 @@ local function NextMove(want)
 	end
 end
 
--- The first empty slot of a bag that takes anything, in the bank (deposit) or the bags (withdraw).
-local function EmptySlot(deposit)
+-- The first empty slot of a bag that takes the item `id`, in the bank (deposit) or the bags (withdraw).
+-- Only the fallback uses this: normally the game itself chooses the place (Bag.Use).
+local function EmptySlot(deposit, id)
 	local bags = {}
 	if deposit then
 		bags = BankBags()
 	else
 		for bag = Bag.FIRST, Bag.LAST do bags[#bags + 1] = bag end
 	end
+	local family = Bag.ItemFamily(id)
 	for _, bag in ipairs(bags) do
 		local free, kind = Bag.Free(bag)
-		if free > 0 and kind == 0 then
+		local fits = kind == 0 or (bit and bit.band(family, kind) ~= 0)
+		if free > 0 and fits and not rejected[id .. ":" .. bag] then
 			for slot = 1, Bag.Slots(bag) do
 				if not Bag.ItemID(bag, slot) then
 					local _, locked = Bag.ItemInfo(bag, slot)
@@ -211,36 +231,93 @@ local function CanRun()
 	return true
 end
 
+-- The move that was just made and not yet checked: { bag, slot, id, count, deposit, link, target = bag or nil }.
+local pending, verifyWaits = nil, 0
+-- What the game last said when something was refused (UI_ERROR_MESSAGE), and when.
+local lastError, lastErrorAt = nil, 0
+local warnedRefused = {}
+
+local function Stack(p)
+	return p.link .. (p.count > 1 and (" x" .. p.count) or "")
+end
+
+-- Did the last move work? The game answers a moment later: the slot is locked until then. true = go on.
+local function Verify()
+	local p = pending
+	if not p then return true end
+	local count, locked = Bag.ItemInfo(p.bag, p.slot)
+	if locked and verifyWaits < 8 then verifyWaits = verifyWaits + 1 return false end
+	pending, verifyWaits = nil, 0
+	if Bag.ItemID(p.bag, p.slot) ~= p.id or (count or 1) < p.count then
+		tries[p.bag .. ":" .. p.slot] = nil
+		FR:Print(string.format(FR.L[p.deposit and "Deposited %s" or "Withdrew %s"], Stack(p)))
+		FR:QueueRefresh()
+		return true
+	end
+	-- The item is still where it was: the game did not take it.
+	local key = p.bag .. ":" .. p.slot
+	if p.target then rejected[p.id .. ":" .. p.target], rejected[p.id .. "*"] = true, true end
+	if (tries[key] or 0) >= MAX_TRIES then
+		blocked[key] = true
+		if not warnedRefused[p.id] then
+			warnedRefused[p.id] = true
+			local why = (lastError and GetTime() - lastErrorAt < 5) and lastError or FR.L["the game refused it"]
+			FR:Print(string.format(FR.L["Could not move %s: %s"], Stack(p), why))
+		end
+	end
+	return true
+end
+
 -- One stack per call, then again after a moment: the game needs the cursor free in between.
+-- First try: right-click (the game picks a place that takes the item). If the item stays, pick it up
+-- and drop it into a bag whose type fits, skipping bags that refused it. The result is checked, not assumed.
 local function Pump()
 	pumping = false
 	SaveBankSnapshot()
 	if not CanRun() then return end
+	if not Verify() then
+		pumping = true
+		C_Timer.After(0.2, Pump)
+		return
+	end
 	local want = Wanted()
 	if not want then FR:QueueRefresh() return end
 	local move = NextMove(want)
 	if not move then FR:QueueRefresh() return end
-	local bag, slot = EmptySlot(move.deposit)
-	if not bag then
-		if not warnedFull then
-			warnedFull = true
-			FR:Print(FR.L[move.deposit and "The bank has no room left." or "Your bags have no room left."])
-		end
-		return
-	end
 	local key = move.bag .. ":" .. move.slot
-	tries[key] = (tries[key] or 0) + 1
-	if tries[key] > 5 then blocked[key] = true end
-	Bag.Pickup(move.bag, move.slot)
-	if GetCursorInfo and GetCursorInfo() then
-		Bag.Pickup(bag, slot)
-		if GetCursorInfo and GetCursorInfo() and ClearCursor then ClearCursor() end
-		FR:Print(string.format(FR.L[move.deposit and "Deposited %s" or "Withdrew %s"], Link(move.id) .. (move.count > 1 and (" x" .. move.count) or "")))
+	local n = (tries[key] or 0) + 1
+	local _, _, _, link = Bag.ItemInfo(move.bag, move.slot)
+	move.link = link or Link(move.id)
+	local dropBag, dropSlot
+	if n > 1 or not Container("UseContainerItem") then
+		dropBag, dropSlot = EmptySlot(move.deposit, move.id)
+		if not dropBag then
+			if rejected[move.id .. "*"] then
+				blocked[key] = true   -- every bag that could take it refused it
+				FR:Print(string.format(FR.L["Could not move %s: %s"], Stack(move), lastError or FR.L["the game refused it"]))
+			elseif not warnedFull then
+				warnedFull = true
+				FR:Print(FR.L[move.deposit and "The bank has no room left." or "Your bags have no room left."])
+			end
+			return
+		end
 	end
+	tries[key] = n
+	lastError = nil
+	if dropBag then
+		move.target = dropBag
+		Bag.Pickup(move.bag, move.slot)
+		if GetCursorInfo and GetCursorInfo() then
+			Bag.Pickup(dropBag, dropSlot)
+			if GetCursorInfo and GetCursorInfo() and ClearCursor then ClearCursor() end
+		end
+	else
+		Bag.Use(move.bag, move.slot)
+	end
+	pending, verifyWaits = move, 0
 	bagDirty = true
-	FR:QueueRefresh()
 	pumping = true
-	C_Timer.After(0.2, Pump)
+	C_Timer.After(0.3, Pump)
 end
 
 local function Schedule(delay)
@@ -251,13 +328,18 @@ end
 
 local ev = CreateFrame("Frame")
 for _, e in ipairs({ "BANKFRAME_OPENED", "BANKFRAME_CLOSED", "BAG_UPDATE", "BAG_UPDATE_DELAYED", "PLAYERBANKSLOTS_CHANGED",
-	"PLAYERBANKBAGSLOTS_CHANGED" }) do
+	"PLAYERBANKBAGSLOTS_CHANGED", "UI_ERROR_MESSAGE" }) do
 	pcall(ev.RegisterEvent, ev, e)
 end
-ev:SetScript("OnEvent", function(_, event)
-	if event == "BANKFRAME_OPENED" then
+ev:SetScript("OnEvent", function(_, event, a, b)
+	if event == "UI_ERROR_MESSAGE" then
+		-- (errorType, message) on new clients, (message) on old ones. Only noted while something is being moved.
+		local msg = type(b) == "string" and b or (type(a) == "string" and a or nil)
+		if pending and msg then lastError, lastErrorAt = msg, GetTime() end
+	elseif event == "BANKFRAME_OPENED" then
 		bankOpen, warnedFull = true, false
-		tries, blocked = {}, {}
+		tries, blocked, rejected, warnedRefused = {}, {}, {}, {}
+		pending, verifyWaits = nil, 0
 		Schedule(0.4)   -- the bank's contents are readable a moment after the window opens
 	elseif event == "BANKFRAME_CLOSED" then
 		bankOpen = false

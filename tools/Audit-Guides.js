@@ -15,6 +15,9 @@
 //   A3h (only with --rule A3h) quests held for several guides without objective steps (informational)
 //   A4  unknown ".commands" and "#directives" (typos in the upstream guides)
 //   A5  translations: step / command parity with the English guide
+//   A6  flight paths: ".fly" without an earlier ".fp", guarded ".fp" steps, names that match no flight master
+//   A7  Eastern Kingdoms world coordinates (".goto 1415/0,west,north") that were never converted from the Wrath
+//       map to Forever's (Vanilla) one, so they land in the wrong zone. --emit-coord-fixes writes CoordFixes.lua
 //
 // The tag rules ("<< Horde Shaman/Mage", "!Undead", "(A/B)") mirror FR.Applies in Conditions.lua; #include
 // is expanded like Expand() in Parser.lua. A finding that was reviewed and is fine goes into
@@ -26,7 +29,7 @@ const path = require("path");
 const ROOT = path.resolve(__dirname, "..");
 const args = process.argv.slice(2);
 const opt = (name) => { const i = args.indexOf("--" + name); return i < 0 ? null : (args[i + 1] && !args[i + 1].startsWith("--") ? args[i + 1] : true); };
-const RULES = (opt("rule") || "A1,A2,A3,A4" + (opt("langs") ? ",A5" : "")).toString().split(",");
+const RULES = (opt("rule") || "A1,A2,A3,A4,A6,A7" + (opt("langs") ? ",A5" : "")).toString().split(",");
 const FILE_FILTER = opt("file");
 
 // ---- tags ------------------------------------------------------------------------------------------
@@ -120,7 +123,7 @@ function readFile(file, lang) {
 function listGuideFiles(lang) {
 	const base = path.join(ROOT, "Guides", lang);
 	const files = [];
-	for (const d of ["forever", "forever/dungeon", "survival"]) {
+	for (const d of ["forever", "forever/dungeon", "survival", "endgame"]) {
 		const dir = path.join(base, d);
 		if (!fs.existsSync(dir)) continue;
 		for (const f of fs.readdirSync(dir)) if (f.endsWith(".lua")) files.push(path.join(dir, f));
@@ -232,7 +235,7 @@ for (const m of parserSrc.matchAll(/^H\["([^"]+)"\]\s*=/gm)) HANDLED.add(m[1]);
 const KNOWN_DIRS = new Set(("completewith label requires sticky optional loop softcore hardcore hardcoreserver softcoreserver hidewindow " +
 	"ah phase era som ssf season xprate tbc classic wotlk cata mop df retail forever version group subgroup name displayname next " +
 	"defaultfor include internal map disabledungeons ignorecorpse icon level qremove tip nocheck dungeon dungeonskip enabledungeon " +
-	"hidden nodeath").split(" "));
+	"hidden nodeath guideKind guideIcon").split(" "));
 
 if (RULES.includes("A4")) {
 	for (const g of guides) {
@@ -383,6 +386,190 @@ if (opt("emit-hearth-areas")) {
 	console.log("HearthAreas.lua: " + lines.length + " places");
 }
 
+// ---- A6: flight paths along the route --------------------------------------------------------------
+// ".fly <place>" needs the flight path of <place>; only ".fp <place>" lines teach it. Names are resolved to flight
+// master nodes like the engine does (Flight.lua: lower case substring of "Name, Zone" in FlightData.lua, after the
+// aliases for the guides' typos in Flight.lua between "-- ALIASES BEGIN" and "-- ALIASES END").
+const NODES = { Horde: [], Alliance: [] };
+{
+	const fd = fs.readFileSync(path.join(ROOT, "FlightData.lua"), "utf8");
+	for (const faction of Object.keys(NODES)) {
+		const m = fd.match(new RegExp("\\b" + faction + "\\s*=\\s*\\{([\\s\\S]*?)\\n\\t\\}"));
+		if (m) NODES[faction] = [...m[1].matchAll(/\[(\d+)\]\s*=\s*"([^"]+)"/g)].map((x) => ({ id: +x[1], name: x[2] }));
+	}
+}
+const ALIASES = {};
+try {
+	const src = fs.readFileSync(path.join(ROOT, "Flight.lua"), "utf8");
+	const blk = (src.match(/-- ALIASES BEGIN([\s\S]*?)-- ALIASES END/) || [])[1] || "";
+	for (const m of blk.matchAll(/\["([^"]+)"\]\s*=\s*"([^"]+)"/g)) ALIASES[m[1]] = m[2];
+} catch (e) { /* Flight.lua does not exist yet */ }
+const flightNodes = (dest, faction) => {
+	let d = (dest || "").trim().toLowerCase();
+	if (ALIASES[d]) d = ALIASES[d];
+	return d ? NODES[faction].filter((n) => n.name.toLowerCase().includes(d)) : [];
+};
+const FP_GUARDS = new Set(["isquestavailable", "isonquest", "isquestcomplete", "isquestturnedin", "xp", "maxlevel", "skill", "itemcount", "havequest"]);
+
+// The #next route of a guide for a player: array of guides (first alternative that applies).
+function chainFor(head, c) {
+	const chain = [], seen = new Set();
+	let cur = head;
+	while (cur && !seen.has(cur)) {
+		seen.add(cur);
+		chain.push(cur);
+		let nxt = null;
+		for (const part of (hdr(cur, "next", c) || "").split(";")) {
+			const [ref, tag] = splitTag(part);
+			if (!ref || !evalTag(tag, c)) continue;
+			nxt = findGuide(ref, hdr(cur, "group", c) || cur.group, true) || findGuide(ref, cur.group);
+			if (nxt) break;
+		}
+		cur = nxt;
+	}
+	return chain;
+}
+const chainHeads = () => {
+	const referenced = new Set();
+	for (const g of guides) for (const part of (g.header.next || "").split(";")) { const [ref] = splitTag(part); const t = ref && findGuide(ref, g.group, true); if (t) referenced.add(t); }
+	return guides.filter((g) => !referenced.has(g) && g.header.next);
+};
+
+const flightPlaces = { Horde: new Map(), Alliance: new Map() };   // node id -> [zone, x, y, npc] (first .goto of the .fp step)
+if (RULES.includes("A6") || opt("emit-flight-places")) {
+	for (const head of chainHeads()) {
+		if (!wanted(head)) continue;
+		for (const c of combosFor(head)) {
+			if (c.cls !== "Warrior") continue;   // flight paths do not depend on the class
+			const known = new Set();
+			const chain = chainFor(head, c);
+			const label = chain[0].group + " / " + head.name;
+			const startChain = /^\s*0?[1-5]-/.test(head.name);   // only a route that starts at level 1-5 knows every flight path it has learned
+			for (const g of chain) for (const s of flatten(g, c)) {
+				const fp = s.lines.find((e) => e.cmd === "fp"), fly = s.lines.find((e) => e.cmd === "fly");
+				if (fp && fp.args) {
+					const nodes = flightNodes(fp.args, c.faction);
+					if (nodes.length === 0) report("A6", "name fp " + fp.args, ".fp " + fp.args + ": no flight master of that name in FlightData.lua (typo? add it to the aliases in Flight.lua)", who(c), locOf(s, fp));
+					else if (nodes.length > 1) report("A6", "ambiguous fp " + fp.args + " " + c.faction, ".fp " + fp.args + " matches several flight masters: " + nodes.map((n) => n.name).join(" | "), who(c), locOf(s, fp));
+					nodes.forEach((n) => known.add(n.id));
+					const guard = s.lines.find((e) => e.cmd && FP_GUARDS.has(e.cmd.toLowerCase()));
+					if (guard) report("A6", "guard fp " + fp.args + " ." + guard.cmd + " " + guard.args, ".fp " + fp.args + " is in a step with ." + guard.cmd + " " + guard.args + " (the step is hidden when the guard fails, the flight path is then never learned)", who(c), locOf(s, fp));
+					if (nodes.length === 1) {
+						const go = s.lines.find((e) => e.cmd === "goto"), tg = s.lines.find((e) => e.cmd === "target");
+						const a = go && go.args.split(",");
+						if (a && a.length >= 3 && !flightPlaces[c.faction].has(nodes[0].id)) flightPlaces[c.faction].set(nodes[0].id, [a[0], +a[1], +a[2], tg ? tg.args.replace(/::\d+/, "").split(";")[0] : ""]);
+					}
+				}
+				if (fly && fly.args) {
+					const nodes = flightNodes(fly.args, c.faction);
+					if (nodes.length === 0) report("A6", "name fly " + fly.args, ".fly " + fly.args + ": no flight master of that name in FlightData.lua (typo? add it to the aliases in Flight.lua)", who(c), locOf(s, fly));
+					else if (nodes.length > 1) report("A6", "ambiguous fly " + fly.args + " " + c.faction, ".fly " + fly.args + " matches several flight masters: " + nodes.map((n) => n.name).join(" | "), who(c), locOf(s, fly));
+					else if (!known.has(nodes[0].id) && startChain) report("A6", label + "|nofp " + nodes[0].name, ".fly " + fly.args + " (" + nodes[0].name + "): no .fp step before it on the route (" + c.faction + ")", who(c), locOf(s, fly));
+				}
+			}
+		}
+	}
+}
+// --emit-flight-places: flight master node id -> where the guides get its flight path, for Flight.lua / FlightPlaces.lua
+if (opt("emit-flight-places")) {
+	const lines = [];
+	for (const faction of ["Horde", "Alliance"]) {
+		lines.push("\t" + faction + " = {");
+		for (const [id, p] of [...flightPlaces[faction]].sort((a, b) => a[0] - b[0])) {
+			const n = NODES[faction].find((x) => x.id === id);
+			lines.push("\t\t[" + id + "] = { " + JSON.stringify(p[0]) + ", " + p[1] + ", " + p[2] + ", " + JSON.stringify(p[3]) + " },   -- " + (n ? n.name : ""));
+		}
+		lines.push("\t},");
+	}
+	fs.writeFileSync(path.join(ROOT, "FlightPlaces.lua"), [
+		"-- Generated by tools/Audit-Guides.js --emit-flight-places. Do not edit.",
+		"-- Flight master node id (FlightData.lua) -> { map, x, y, flight master }: where the guides' \".fp\" steps get that",
+		"-- flight path (the first \".goto\" and \".target\" of the step). Parser.lua points the player there when a",
+		"-- \"Fly to <place>\" step cannot be taken because the flight path was never learned.",
+		"local _, ns = ...",
+		"local FR = ns.FR",
+		"",
+		"FR.FLIGHT_PLACES = {",
+		...lines,
+		"}",
+		"",
+	].join("\n"));
+	console.log("FlightPlaces.lua: " + flightPlaces.Horde.size + " Horde, " + flightPlaces.Alliance.size + " Alliance places");
+}
+
+// ---- A7: continent coordinates ---------------------------------------------------------------------
+// Forever's own map table (UiMapAssignment, map 1415, wago.tools product "wowf") uses the Vanilla bounds. The guides that
+// began as Wrath guides ("#wotlk") write some Eastern Kingdoms points with the Wrath bounds, which RestedXP did not
+// convert everywhere: such a point lands in the wrong zone (the Horde Uldaman guide ended up in Searing Gorge).
+// REPAIR undoes the missing conversion: the same map percentage, read with the Wrath bounds.
+// Kalimdor (1414) has the same bounds in both versions, and zone maps ("1418/0") are not affected.
+// [width, height, west max, north max]
+const EK_FOREVER = [35199.9, 23466.6, 16000, 7466.6];
+const EK_WRATH = [40741.18, 27149.69, 18171.97, 11176.34];
+const repairEK = (w, n) => {
+	const px = (EK_FOREVER[2] - w) / EK_FOREVER[0], py = (EK_FOREVER[3] - n) / EK_FOREVER[1];
+	return [EK_WRATH[2] - px * EK_WRATH[0], EK_WRATH[3] - py * EK_WRATH[1]];
+};
+// Points a person checked against something other than the guides themselves. key = "west,north", two decimals.
+const A7_REVIEWED = {
+	"-2641.87,738.73": "Enter Stratholme: Forever's Questie dungeon table gives Eastern Plaguelands 26.52,10.36; the repaired point is 26.7,10.4 (written, it is in The Hinterlands)",
+};
+const coordKey = (w, n) => Number(w).toFixed(2) + "," + Number(n).toFixed(2);
+const coordFixes = new Map();   // "1415/0,w,n" -> { w, n, why, loc }
+// Points CoordFixes.lua already corrects are not findings any more (the file is regenerated with --emit-coord-fixes).
+const coordFixed = new Set();
+try {
+	for (const m of fs.readFileSync(path.join(ROOT, "CoordFixes.lua"), "utf8").matchAll(/\["(1415\/0,[^"]+)"\]/g)) coordFixed.add(m[1]);
+} catch (e) { /* not generated yet */ }
+if (RULES.includes("A7") || opt("emit-coord-fixes")) {
+	const pts = [];
+	for (const g of guides) g.steps.forEach((s, si) => {
+		for (const e of s.lines) {
+			if (e.cmd !== "goto" && e.cmd !== "waypoint") continue;
+			const m = (e.args || "").match(/^(\d+)\/(\d+),(-?[\d.]+),(-?[\d.]+)/);
+			if (m) pts.push({ g, si, map: +m[1], w: +m[3], n: +m[4], ln: e.ln, line: e.raw });
+		}
+	});
+	const ek = pts.filter((p) => p.map === 1415);
+	for (const p of ek) {
+		const [fw, fn] = repairEK(p.w, p.n);
+		const dist = (q, w, n) => Math.hypot(q.w - w, q.n - n);
+		const min = (list, w, n) => list.reduce((b, q) => Math.min(b, dist(q, w, n)), Infinity);
+		let why = null;
+		// a) another guide uses the repaired spot (and nothing near the written one)
+		const others = ek.filter((q) => q.g !== p.g);
+		if (min(others, p.w, p.n) > 100 && min(others, fw, fn) < 40) why = "the repaired point is where another guide has the same spot";
+		// b) a point of the same step on a zone map ("1435/0,...") is next to the repaired point, far from the written one
+		const same = pts.filter((q) => q.g === p.g && q.si === p.si && q.map !== 1415 && q.map !== 1414);
+		if (!why && same.length && min(same, p.w, p.n) > 300 && min(same, fw, fn) < 60) why = "the other points of the same step are next to the repaired point";
+		// c) reviewed by hand
+		if (!why) why = A7_REVIEWED[coordKey(p.w, p.n)];
+		if (!why) continue;
+		const key = "1415/0," + coordKey(p.w, p.n);
+		if (!coordFixes.has(key)) coordFixes.set(key, { w: fw, n: fn, why });
+		if (coordFixed.has(key)) continue;
+		report("A7", key, "continent coordinates .goto 1415/0," + p.w + "," + p.n + " lie outside Forever's map (" + why + "); fix: " + fw.toFixed(2) + "," + fn.toFixed(2), p.g.name, p.g.fileShort + ":" + p.ln);
+	}
+}
+if (opt("emit-coord-fixes")) {
+	const lines = [...coordFixes].sort((a, b) => a[0].localeCompare(b[0]))
+		.map(([k, v]) => "\t[" + JSON.stringify(k) + "] = { " + v.w.toFixed(2) + ", " + v.n.toFixed(2) + " },   -- " + v.why);
+	fs.writeFileSync(path.join(ROOT, "CoordFixes.lua"), [
+		"-- Generated by tools/Audit-Guides.js --emit-coord-fixes. Do not edit.",
+		"-- Eastern Kingdoms world points (\".goto 1415/0,west,north\") that the guides write with the Wrath map's bounds instead of",
+		"-- Forever's: written \"map/continent,west,north\" (two decimals) -> { west, north } on Forever's map. Parser.lua applies",
+		"-- it to every guide and language, so a new guide release does not undo the fix.",
+		"local _, ns = ...",
+		"local FR = ns.FR",
+		"",
+		"FR.COORD_FIXES = {",
+		...lines,
+		"}",
+		"",
+	].join("\n"));
+	console.log("CoordFixes.lua: " + coordFixes.size + " points");
+}
+
 // ---- A3: quests along the route --------------------------------------------------------------------
 if (RULES.includes("A3") || RULES.includes("A3h")) {
 	const headed = new Set(guides.map((g) => g.title));
@@ -453,13 +640,18 @@ if (RULES.includes("A5")) {
 			if (!fs.existsSync(en)) { report("A5", lang + "|" + rel, "no English file for " + rel, null, rel); continue; }
 			const tr = readFile(f, lang), base = readFile(en, "enUS");
 			const baseBy = new Map(base.map((g) => [g.title, g]));
+			// Attunement / key guides are translated with their names and groups (like FR.PairGuides in Core.lua):
+			// the same number in the file with the same #guideKind is the twin.
+			const twinOf = (g) => baseBy.get(g.title) || base.find((b) => b.index === g.index && g.header.guideKind && b.header.guideKind === g.header.guideKind);
+			const paired = new Set();
 			for (const g of tr) {
-				const b = baseBy.get(g.title);
+				const b = twinOf(g);
+				if (b) paired.add(b);
 				if (!b) { report("A5", lang + "|" + rel + "|" + g.name, "translated guide \"" + g.name + "\" has no English twin", null, rel + ":" + g.startLine); continue; }
 				if (g.steps.length !== b.steps.length) report("A5", lang + "|" + rel + "|" + g.name, "step count " + g.steps.length + " vs English " + b.steps.length + " in \"" + g.name + "\"", null, rel + ":" + g.startLine);
 				else if (sig(g) !== sig(b)) report("A5", lang + "|" + rel + "|" + g.name + "|sig", "commands differ from English in \"" + g.name + "\" (steps are out of sync)", null, rel + ":" + g.startLine);
 			}
-			for (const b of base) if (!tr.some((g) => g.title === b.title)) report("A5", lang + "|" + rel + "|missing " + b.name, "\"" + b.name + "\" is not translated (the English guide is used)", null, rel);
+			for (const b of base) if (!paired.has(b)) report("A5", lang + "|" + rel + "|missing " + b.name, "\"" + b.name + "\" is not translated (the English guide is used)", null, rel);
 		}
 	}
 }
@@ -477,7 +669,7 @@ for (const f of out) {
 	counts[f.rule] = (counts[f.rule] || 0) + 1;
 	if (!allowed(f)) open++;
 }
-const names = { A3h: "quests held for long (info)", A1: "hearthstone", A2: "references", A3: "quests", A4: "commands", A5: "translations" };
+const names = { A3h: "quests held for long (info)", A1: "hearthstone", A2: "references", A3: "quests", A4: "commands", A5: "translations", A6: "flight paths", A7: "continent coordinates" };
 for (const rule of RULES) {
 	const list = out.filter((f) => f.rule === rule);
 	console.log("\n== " + rule + " " + (names[rule] || "") + ": " + list.length + " finding(s)");

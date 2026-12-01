@@ -434,7 +434,11 @@ function FR.PairGuides()
 				-- Same level range, or a translated name without any level range ("Lauft zum Dorf ...").
 				-- Same level range, a translated name without any level range ("Lauft zum Dorf ..."), or guides
 				-- without a level range whose names are the same ("01. Hall of Thanes", "Hyjal").
-				if (a and a == b) or (not a and (b or g.name == en.name)) then
+				-- Attunement and key guides have no level range and translated names ("Onyxias
+				-- Zutrittsvoraussetzungen (A)"): same slot and same #guideKind is enough.
+				local kind = g.header and g.header.guideKind
+				if (a and a == b) or (not a and (b or g.name == en.name))
+					or (kind and en.header and en.header.guideKind == kind) then
 					g.pair = en
 					paired = paired + 1
 					if FR.groupCanon[g.group] == nil then FR.groupCanon[g.group] = en.group end
@@ -693,7 +697,8 @@ FR.defaults = {
 	versionChannel = true,        -- join the hidden channel FRVersion to hear about newer versions (VersionCheck.lua)
 	skipUnavailable = true,       -- pass "accept" steps of quests Questie says cannot be taken (Engine.lua, needs the Questie addon)
 	hearthFallback = true,         -- a hearthstone step that does not fit (bound elsewhere, cooldown) gets a travel step to the same place (Hearth.lua)
-	missingQuestPrompt = true,    -- a step stuck on a quest you do not have shows a card: create a route or skip it (MissingQuest.lua)
+	flightFallback = true,         -- a "Fly to ..." step for a flight path that was never learned gets a step that leads there (Flight.lua)
+	missingQuestPrompt = true,   -- a step stuck on a quest you do not have shows a card: create a route or skip it (MissingQuest.lua)
 	autoFly = false,              -- a "Fly to ..." step flies there as soon as the flight master's map opens (Events.lua; Shift = off)
 	autoBank = true,              -- ".bankdeposit / .bankwithdraw" steps move their items when the bank is open (Bank.lua; Shift = off)
 	enableInventoryManager = true, -- RestedXP's Inventory Manager (Inventory.lua): the master switch of the five below

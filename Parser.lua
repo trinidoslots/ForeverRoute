@@ -56,6 +56,9 @@ local function MakeWaypoint(zone, x, y)
 	if not (zone and x and y) then return nil end
 	local mapStr, cont = tostring(zone):match("^(%d+)/(%d+)$")
 	if mapStr then
+		-- Points the guides wrote with the Wrath map's bounds (CoordFixes.lua, from tools/Audit-Guides.js rule A7).
+		local fix = FR.COORD_FIXES and FR.COORD_FIXES[string.format("%s/%s,%.2f,%.2f", mapStr, cont, x, y)]
+		if fix then x, y = fix[1], fix[2] end
 		return { mapID = tonumber(mapStr), cont = tonumber(cont), worldX = x, worldY = y, world = true }
 	end
 	local mapID = tonumber(zone) or FR:GetZoneID(Trim(zone))
@@ -139,6 +142,13 @@ local function Quest(kind)
 end
 H.accept = Quest("accept")
 H.daily = Quest("accept")
+-- ".acceptmultiple 5091,5090,5066 >> ...": the same quest offered by several NPCs under different ids
+-- (one per city). Any one of them in the log (or turned in) completes the line; `qid` is the first id.
+H.acceptmultiple = function(a, text)
+	local ids = Ids(a)
+	if #ids == 0 then return nil end
+	return { kind = "accept", qid = ids[1], qids = #ids > 1 and ids or nil, text = text }
+end
 H.turnin = Quest("turnin")
 H.dailyturnin = Quest("turnin")
 -- ".convertquest a,b" only tells RestedXP that one quest id replaces another: nothing to show.
@@ -214,7 +224,12 @@ local function Simple(kind, default)
 		return { kind = kind, text = text or FR.L[default], npc = Num(a[1]) }
 	end
 end
-H.fp = function(a, text) return { kind = "fp", text = text or (FR.L["Get the flight path"] .. (a[1] and (": " .. a[1]) or "")) } end
+-- "dest" = the place as the guide writes it (".fp Stonard"): an "fp" line is done once the flight path is known (Flight.lua).
+H.fp = function(a, text)
+	local dest = a[1] and Trim(a[1]) or nil
+	if dest == "" then dest = nil end
+	return { kind = "fp", dest = dest, text = text or (FR.L["Get the flight path"] .. (a[1] and (": " .. a[1]) or "")) }
+end
 -- "dest" = the place as the guide writes it (".fly Tanaris"), matched against the flight masters' names
 -- when the flight map opens (Events.lua, auto fly).
 H.fly = function(a, text)
@@ -961,11 +976,97 @@ function FR.AddHearthFallbacks(flat)
 	return out
 end
 
+-- Flight steps ---------------------------------------------------------------------------------
+-- See Flight.lua. A step that only flies ("Talk to <flight master>, .fly <place>") is passed while the flight path of
+-- the place is not learned, and a step after it takes the player to the place's flight master, who teaches it. Only when
+-- the guides know where that flight master is (FR.FLIGHT_PLACES); steps with other work in them are left alone.
+-- The one "fly" line of a step that has nothing else to do (only goto / target lines and conditions besides it).
+local function PlainFlyLine(step)
+	local fly
+	for _, e in ipairs(step.elements) do
+		if e.kind == "fly" then
+			if fly or not e.dest then return nil end
+			fly = e
+		elseif not (e.cond or e.kind == nil or e.kind == "goto" or e.kind == "target") then
+			return nil
+		end
+	end
+	return fly
+end
+
+function FR.AddFlightFallbacks(flat)
+	if not (FR.FlightPlace and FR.FLIGHT_PLACES) then return flat end
+	local out = {}
+	for i, s in ipairs(flat) do
+		local fly = not s.include and not s.sticky and not s.generated and s.elements and PlainFlyLine(s)
+		local place = fly and FR.FlightPlace(fly.dest)
+		-- "#completewith next" stands for the step after this one, which will be the added step: name the real next step
+		local cw = s.completewith
+		local nextStep = flat[i + 1]
+		if place and (cw == true or cw == "next") then
+			if nextStep then
+				if type(nextStep.label) ~= "string" then
+					local c = {}
+					for k, v in pairs(nextStep) do c[k] = v end
+					c.label = "__fp" .. i
+					flat[i + 1], nextStep = c, c
+				end
+				cw = nextStep.label
+			else
+				place = nil
+			end
+		end
+		if not place then
+			out[#out + 1] = s
+		else
+			local gt = H["goto"]({ place[1], place[2], place[3] }, nil, {})
+			if not (gt and gt.wp and gt.wp.mapID) then
+				out[#out + 1] = s
+			else
+				-- the fly step: passed while the flight path is not learned
+				local c = {}
+				for k, v in pairs(s) do c[k] = v end
+				c.elements = {}
+				for k, v in ipairs(s.elements) do c.elements[k] = v end
+				table.insert(c.elements, { cond = "fpknown", dest = fly.dest, textOnly = true, hidden = true, generated = true, idx = #c.elements + 1 })
+				if cw ~= s.completewith then c.completewith = cw end
+				out[#out + 1] = c
+
+				-- the step that leads to the flight master (the step's own conditions apply to it as well: copies)
+				local g = { elements = {}, generated = "fpfallback", completewith = cw, level = s.level }
+				local function add(e) e.idx = #g.elements + 1; g.elements[e.idx] = e end
+				for _, e in ipairs(s.elements) do
+					if e.cond then
+						local copy = {}
+						for k, v in pairs(e) do copy[k] = v end
+						add(copy)
+					end
+				end
+				add({ cond = "fpmissing", dest = fly.dest, textOnly = true, hidden = true, generated = true })
+				add({ cond = "zoneskip", ids = { gt.wp.mapID }, reverse = false, textOnly = true, hidden = true, generated = true })
+				local npc = place[4] ~= "" and place[4] or nil
+				local msg = npc
+					and string.format(FR.L["You have not learned the flight path of %s, so you cannot fly there. Travel there on foot and talk to the flight master %s to learn it."], fly.dest, npc)
+					or string.format(FR.L["You have not learned the flight path of %s, so you cannot fly there. Travel there on foot and talk to its flight master to learn it."], fly.dest)
+				add({ kind = "fp", dest = fly.dest, text = FR.FormatText(msg), generated = true })
+				gt.lowPrio, gt.arrive, gt.textOnly, gt.hidden = true, false, true, true
+				add(gt)
+				g.sig = "fpfallback|" .. tostring(s.sig or "")
+				g.occ = s.occ or 1
+				g.order = (s.order or i) + 0.5
+				out[#out + 1] = g
+			end
+		end
+	end
+	return out
+end
+
 function FR:ParseGuide(g)
 	if g.steps then return g.steps end
 	local flat = {}
 	Expand(self, g, flat, function(s) return StepShown(s, g) end, { n = 0, seen = {} }, 0, nil, nil, { [g] = true })
 	if not g.detour and FR.AddHearthFallbacks then flat = FR.AddHearthFallbacks(flat) end
+	if not g.detour and FR.AddFlightFallbacks then flat = FR.AddFlightFallbacks(flat) end
 
 	local out, labels, tips = {}, {}, {}
 	for _, s in ipairs(flat) do
