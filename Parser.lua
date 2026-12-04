@@ -556,6 +556,9 @@ local SIG_MASKED = { target = true, targetnpc = true, mob = true, unitscan = tru
 local DIRECTIVE_TYPOS = { completewity = "completewith", lable = "label", sofcore = "softcore" }
 
 local function ParseLine(line, step, ctx)
+	-- RestedXP's "--c:Zone,x,y" note: the same point in zone coordinates, for the guide's author. It is always the
+	-- last thing on a line; left in, it shows behind the ">>" text and spoils a "<< Class" tag.
+	line = line:gsub("%s*%-%-c:.*$", "")
 	local tag
 	line = line:gsub("%s*<<%s*(.+)$", function(t) tag = t return "" end)
 	if tag and not FR.Applies(tag) then return end
