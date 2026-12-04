@@ -699,6 +699,10 @@ FR.defaults = {
 	hearthFallback = true,         -- a hearthstone step that does not fit (bound elsewhere, cooldown) gets a travel step to the same place (Hearth.lua)
 	flightFallback = true,         -- a "Fly to ..." step for a flight path that was never learned gets a step that leads there (Flight.lua)
 	missingQuestPrompt = true,   -- a step stuck on a quest you do not have shows a card: create a route or skip it (MissingQuest.lua)
+	adaptNearbyQuests = true,    -- a quest the guides do not have, whose giver, objectives and turn-in are close to your route, is offered as a detour (Adapt.lua, needs the Questie addon)
+	adaptLevel = true,           -- far above the guide's levels: offer to drop quests that give little XP (Adapt.lua, needs the Questie addon)
+	adaptNearbyStep = true,      -- a later step right where you stand, while the current one is far away, is offered first (Adapt.lua)
+	adaptTravel = true,         -- a trip (flight, hearthstone, zone) with nothing left to do at the other end offers to be skipped (Adapt.lua)
 	autoFly = false,              -- a "Fly to ..." step flies there as soon as the flight master's map opens (Events.lua; Shift = off)
 	autoBank = true,              -- ".bankdeposit / .bankwithdraw" steps move their items when the bank is open (Bank.lua; Shift = off)
 	enableInventoryManager = true, -- RestedXP's Inventory Manager (Inventory.lua): the master switch of the five below

@@ -348,7 +348,14 @@ H.targetnpc = Targets("target")
 H.mob = Targets("mob")
 H.unitscan = Targets("unitscan")
 
-H.link = function(a, text) return text and { kind = "link", text = text, textOnly = true } or nil end
+-- ".link https://... >> text": the line opens a popup with the URL to copy (UI.lua, FR:ShowLink).
+-- The args were split at commas, so a URL with commas in it is put back together.
+H.link = function(a, text)
+	local url = Trim(table.concat(a, ","))
+	if url == "" then url = nil end
+	if not (url or text) then return nil end
+	return { kind = "link", url = url, text = text, textOnly = true }
+end
 
 -- ".dungeon WC": the step is for players who run Wailing Caverns (setting or
 -- ".enabledungeon" of the guide group). ".dungeon !WC": the step is the way
@@ -794,12 +801,17 @@ local function ReadSteps(g)
 			ParseLine(line, step, ctx)
 		end
 	end
+	-- Steps that are wrong in RestedXP's guides are left out (GuideFixes.lua), before the signatures are
+	-- lined up with the translated guide, so both lists lose them.
+	local kept = {}
 	for _, s in ipairs(steps) do
 		if s.sigParts then
 			s.sig = table.concat(s.sigParts, "|")
 			s.sigParts = nil
 		end
+		if not (s.sig and FR.DROP_STEPS and FR.DROP_STEPS[s.sig]) then kept[#kept + 1] = s end
 	end
+	steps = kept
 	-- A German guide whose translation is behind: the English guide decides which
 	-- steps there are, the German text is used where the step is translated.
 	if g.pair and g.pair ~= g then steps = MergeWithEnglish(g, steps, ReadSteps(g.pair)) end

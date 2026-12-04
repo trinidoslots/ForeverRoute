@@ -335,6 +335,8 @@ function FR:ElementText(e)
 			return string.format(FR.L["Grind until you are %.0f%% into %s with %s"], v * 100, standing, name or "")
 		end
 		return string.format(FR.L["Grind to %s with %s"], standing, name or "")
+	elseif k == "link" and not e.text then
+		return e.url and FR.L["Click here for the link"] or nil
 	end
 	return e.text or e.comment
 end
@@ -786,9 +788,24 @@ local function AddElement(box, y, width, kind, text, done, element, step)
 		e.text:SetPoint("TOPLEFT", TEXT_X, 0)
 		e.text:SetWordWrap(true)
 		if e.text.SetSpacing then e.text:SetSpacing(2) end
+		-- ".link" lines: a click opens a popup with the URL to copy.
+		e:SetScript("OnMouseUp", function(self, button)
+			if button == "LeftButton" and self.element and self.element.url then FR:ShowLink(self.element.url) end
+		end)
+		e:SetScript("OnEnter", function(self)
+			local url = self.element and self.element.url
+			if not url then return end
+			GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+			GameTooltip:SetText(FR.L["Click to copy the link"], 1, 1, 1)
+			GameTooltip:AddLine(url, 0.7, 0.7, 0.7, true)
+			GameTooltip:Show()
+		end)
+		e:SetScript("OnLeave", function() GameTooltip:Hide() end)
 		box.elements[box.used] = e
 	end
 	e.element, e.step = element, step
+	-- Only link lines take the mouse; every other line stays click-through.
+	e:EnableMouse(element and element.url and true or false)
 	e:ClearAllPoints()
 	e:SetPoint("TOPLEFT", box, "TOPLEFT", PAD, Snap(y))
 	e:SetWidth(width)
@@ -896,41 +913,43 @@ local function NoticeBox(notice)
 	return box
 end
 
--- The "missing quest" card (MissingQuest.lua): the text, and three buttons under it.
+-- A card with a text and up to four buttons under it: the "missing quest" card (MissingQuest.lua) and the
+-- suggestions of Adapt.lua. buttons = { { label, onClick, weight = share of the width (default: equal), disabled }, ... }
 local PROMPT_BTN_H = 22
-local function PromptBox(p)
+local MAX_PROMPT_BTNS = 4
+local function PromptBox(text, buttons)
 	local W = FR:Get("width") or 280
 	local box = GetBox()
 	box.step, box.message = nil, nil
-	local h = FillMessage(box, FR:PromptText(p), W)
+	local h = FillMessage(box, text, W)
 	if not box.promptBtns then
 		box.promptBtns = {}
-		for i = 1, 3 do
+		for i = 1, MAX_PROMPT_BTNS do
 			local b = CreateFrame("Button", nil, box, "UIPanelButtonTemplate")
 			b:SetHeight(PROMPT_BTN_H)
 			box.promptBtns[i] = b
 		end
-		box.promptBtns[1]:SetScript("OnClick", function() FR:MissingQuestCreate() end)
-		box.promptBtns[2]:SetScript("OnClick", function() FR:MissingQuestSkip() end)
-		box.promptBtns[3]:SetScript("OnClick", function() FR:MissingQuestDismiss() end)
 	end
-	local create, skip, later = box.promptBtns[1], box.promptBtns[2], box.promptBtns[3]
-	create:SetText(FR.L["Create route"])
-	skip:SetText(FR.L["Skip quest"])
-	later:SetText(FR.L["Not now"])
+	local n = math.min(#buttons, MAX_PROMPT_BTNS)
 	local gap = 4
-	local inner = W - PAD * 2
-	local side = math.floor((inner - gap * 2) * 0.27)
-	local mid = (inner - gap * 2) - side
-	local wCreate = math.floor(mid * 0.5)
-	create:SetSize(wCreate, PROMPT_BTN_H)
-	skip:SetSize(mid - wCreate, PROMPT_BTN_H)
-	later:SetSize(side, PROMPT_BTN_H)
-	create:ClearAllPoints(); create:SetPoint("BOTTOMLEFT", box, "BOTTOMLEFT", PAD, PAD)
-	skip:ClearAllPoints(); skip:SetPoint("LEFT", create, "RIGHT", gap, 0)
-	later:ClearAllPoints(); later:SetPoint("BOTTOMRIGHT", box, "BOTTOMRIGHT", -PAD, PAD)
-	if p.routeText then create:Enable() else create:Disable() end
-	for _, b in ipairs(box.promptBtns) do b:Show() end
+	local inner = W - PAD * 2 - gap * (n - 1)
+	local total = 0
+	for i = 1, n do total = total + (buttons[i].weight or 1) end
+	local used, prev = 0, nil
+	for i = 1, n do
+		local spec, b = buttons[i], box.promptBtns[i]
+		local w = (i == n) and (inner - used) or math.floor(inner * (spec.weight or 1) / total)
+		used = used + w
+		b:SetText(spec.label)
+		b:SetSize(w, PROMPT_BTN_H)
+		b:SetScript("OnClick", spec.onClick)
+		b:ClearAllPoints()
+		if prev then b:SetPoint("LEFT", prev, "RIGHT", gap, 0) else b:SetPoint("BOTTOMLEFT", box, "BOTTOMLEFT", PAD, PAD) end
+		if spec.disabled then b:Disable() else b:Enable() end
+		b:Show()
+		prev = b
+	end
+	for i = n + 1, MAX_PROMPT_BTNS do box.promptBtns[i]:Hide() end
 	SetBoxHeight(box, h + PROMPT_BTN_H + 4)
 	return box
 end
@@ -1248,7 +1267,13 @@ function FR:UpdateUI()
 
 		-- A step stuck on a quest you do not have: create a route to it, or skip it (MissingQuest.lua).
 		local prompt = self.prompt
-		if prompt and prompt.step == current then shown[#shown + 1] = PromptBox(prompt) end
+		if prompt and prompt.step == current then
+			shown[#shown + 1] = PromptBox(FR:PromptText(prompt), FR:MissingQuestButtons(prompt))
+		else
+			-- A suggestion that adapts the route (Adapt.lua): the missing-quest card goes first.
+			local sug = self.suggestion
+			if sug and sug.step == current then shown[#shown + 1] = PromptBox(sug.text, sug.buttons) end
+		end
 
 		local wpElement, wpStep = self:ChooseWaypoint(active)
 		if wpElement then
@@ -1444,6 +1469,37 @@ StaticPopupDialogs["FOREVERROUTE_CONFIRM"] = {
 }
 function FR:Confirm(text, onAccept)
 	StaticPopup_Show("FOREVERROUTE_CONFIRM", text, nil, onAccept)
+end
+
+-- A ".link" line: WoW can not open a browser, so the URL is shown selected in a box to copy (like RestedXP).
+local function LinkEditBox(dialog)
+	return dialog.editBox or dialog.EditBox or (dialog.GetEditBox and dialog:GetEditBox())
+end
+local function SelectLink(dialog)
+	local box = LinkEditBox(dialog)
+	if not box then return end
+	box:SetText(dialog.data or "")
+	box:SetFocus()
+	box:HighlightText()
+end
+StaticPopupDialogs["FOREVERROUTE_LINK"] = {
+	text = "%s",
+	button1 = CLOSE or "Close",
+	hasEditBox = 1,
+	editBoxWidth = 320,
+	timeout = 0,
+	whileDead = true,
+	hideOnEscape = true,
+	preferredIndex = 3,
+	OnShow = SelectLink,
+	-- The box can not be changed: any edit puts the URL back, selected.
+	EditBoxOnTextChanged = function(box) SelectLink(box:GetParent()) end,
+	EditBoxOnEnterPressed = function(box) box:GetParent():Hide() end,
+	EditBoxOnEscapePressed = function(box) box:GetParent():Hide() end,
+}
+function FR:ShowLink(url)
+	if not url or url == "" then return end
+	StaticPopup_Show("FOREVERROUTE_LINK", FR.L["Press Ctrl+C to copy the link, then paste it into your browser."], nil, url)
 end
 
 function FR:ConfirmRestart()

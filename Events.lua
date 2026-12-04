@@ -256,6 +256,7 @@ local HELP = {
 	{ "/fr fp", "which flight paths you have learned and how the guide reads them (for bug reports)" },
 	{ "/fr quests", "quests in your log that the rest of the guide no longer mentions" },
 	{ "/fr missed [clear]", "list the quests you skipped from the missing-quest card, or forget them" },
+	{ "/fr adapt [reset]", "what the route suggestions (skip a trip ...) see right now, or forget the suggestions you turned off" },
 	{ "/fr version", "your version and the newest one other ForeverRoute users run" },
 	{ "/fr update", "how to get a newer version onto this PC" },
 }
@@ -348,6 +349,8 @@ SlashCmdList.FOREVERROUTE = function(msg)
 		FR:PrintOrphans()
 	elseif cmd == "missed" or cmd == "skipped" then
 		FR:PrintMissed((msg or ""):lower():match("^%S+%s+(%S+)") == "clear")
+	elseif cmd == "adapt" then
+		FR:PrintAdapt((msg or ""):lower():match("^%S+%s+(%S+)") == "reset")
 	elseif cmd == "version" or cmd == "ver" then
 		FR.Version.Print()
 	elseif cmd == "update" then

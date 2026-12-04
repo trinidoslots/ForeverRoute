@@ -28,9 +28,12 @@ local function Given()
 	return ForeverRouteCharDB.givenUp
 end
 
+-- Skipped from the missing-quest card (givenUp), or dropped by a suggestion that you accepted (pruned,
+-- Adapt.lua: quests that give little XP at your level).
 function FR.IsGivenUp(qid)
-	local t = ForeverRouteCharDB and ForeverRouteCharDB.givenUp
-	return t ~= nil and t[qid] == true
+	local db = ForeverRouteCharDB
+	if not db then return false end
+	return (db.givenUp ~= nil and db.givenUp[qid] == true) or (db.pruned ~= nil and db.pruned[qid] ~= nil)
 end
 
 -- Questie ---------------------------------------------------------------------------------
@@ -206,6 +209,8 @@ local function QuestName(qid)
 	return string.format(FR.L["quest %d"], qid)
 end
 
+FR.QuestName = QuestName   -- Adapt.lua
+
 -- Chains -----------------------------------------------------------------------------------
 
 -- The quests before `qid` that are still to do. With Questie: preQuestGroup (all of them) or
@@ -306,6 +311,10 @@ local function MissedPreview(g, from, qid)
 	while #list > MAX_MISSED do list[#list] = nil end
 	return list, more
 end
+
+FR.MissedPreview = MissedPreview   -- Adapt.lua: the quests that need `qid` (and `qid` itself)
+-- Adapt.lua: does any step of the guides mention the quest? (built once, from the English guides)
+function FR.GuideMentions(qid) return BuildIndex().steps[qid] ~= nil end
 
 -- Routes -----------------------------------------------------------------------------------
 -- Text in the guide format, one accept step and one turn-in step per quest of the chain.
@@ -569,6 +578,15 @@ function FR:PromptText(p)
 	return table.concat(t, "\n")
 end
 
+-- The three buttons of the card (UI.lua draws them).
+function FR:MissingQuestButtons(p)
+	return {
+		{ label = FR.L["Create route"], weight = 0.365, disabled = not p.routeText, onClick = function() FR:MissingQuestCreate() end },
+		{ label = FR.L["Skip quest"], weight = 0.365, onClick = function() FR:MissingQuestSkip() end },
+		{ label = FR.L["Not now"], weight = 0.27, onClick = function() FR:MissingQuestDismiss() end },
+	}
+end
+
 -- Skip quest ------------------------------------------------------------------------------
 
 function FR:MissingQuestSkip()
@@ -596,14 +614,17 @@ end
 
 function FR:PrintMissed(clear)
 	local given = Given()
+	local pruned = ForeverRouteCharDB and ForeverRouteCharDB.pruned
 	if clear then
 		for k in pairs(given) do given[k] = nil end
+		if pruned then for k in pairs(pruned) do pruned[k] = nil end end
 		self:Print(FR.L["Forgot the quests you skipped."])
 		self:Refresh()
 		return
 	end
 	local ids = {}
 	for q in pairs(given) do ids[#ids + 1] = q end
+	if pruned then for q in pairs(pruned) do if not given[q] then ids[#ids + 1] = q end end end
 	table.sort(ids)
 	if #ids == 0 then
 		self:Print(FR.L["You have not skipped any quest."])
@@ -611,7 +632,8 @@ function FR:PrintMissed(clear)
 	end
 	self:Print(FR.L["Quests you skipped (/fr missed clear forgets them):"])
 	for _, q in ipairs(ids) do
-		DEFAULT_CHAT_FRAME:AddMessage("   " .. QuestName(q) .. " |cff888888(" .. q .. ")|r")
+		local why = (not given[q]) and pruned and pruned[q] and (", " .. tostring(pruned[q])) or ""
+		DEFAULT_CHAT_FRAME:AddMessage("   " .. QuestName(q) .. " |cff888888(" .. q .. why .. ")|r")
 	end
 end
 
@@ -658,6 +680,8 @@ function FR:StartDetour(p)
 	self:UpdateUI()
 	return true
 end
+
+FR.BuildQuestRoute = BuildRoute   -- Adapt.lua: guide text for a list of quest ids (accept, objectives, turn-in), or nil
 
 function FR:MissingQuestCreate()
 	local p = self.prompt

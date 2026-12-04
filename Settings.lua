@@ -628,6 +628,14 @@ general:Check("skipUnavailable", "Skip quests I cannot accept",
 	"Passes a step whose quest you cannot take (a quest before it is missing, you are too low a level, the quest excludes one you have, or it is not for your race or class). Needs the Questie addon. Going back to the step shows it again.")
 general:Check("missingQuestPrompt", "Offer a route for missing quests",
 	"When a step needs a quest that is not in your quest log (or cannot be accepted because a quest before it is missing), a card offers to create a route that gets it, or to skip it, and lists the later quests you may miss. Uses the Questie addon when it is installed.")
+general:Check("adaptTravel", "Offer to skip trips with nothing left to do",
+	"When a flight, hearthstone or zone step leads to steps whose quests are all done, skipped or cannot be accepted (up to the next trip), a card offers to skip the trip. Nothing is skipped without your click. /fr adapt shows what the guide sees.")
+general:Check("adaptNearbyQuests", "Offer quests along the way",
+	"A quest the guides do not mention, that you can accept, whose giver stands where you are (or where the next steps lead) and whose objectives and turn-in are close by, is offered on a card. \"Add quest\" runs a short detour that accepts it, does it and then goes back to the guide. Needs the Questie addon. /fr adapt shows what was found.")
+general:Check("adaptLevel", "Offer to drop low-XP quests when ahead",
+	"When you are two or more levels above the guide, a card offers to skip the quests still ahead that are grey for you or give far less XP than the others. Quests that a quest you keep needs stay. /fr missed lists them and can bring them back. Needs the Questie addon.")
+general:Check("adaptNearbyStep", "Offer a nearby later step first",
+	"When the current step is far away and one of the next steps (quests you can accept, turn in or work on) is right where you stand, a card offers to do that one first. The guide goes back to the step you left once it is done. /fr adapt shows what the guide sees.")
 general:Check("hearthFallback", "Travel step when the hearthstone does not fit",
 	"A \"Hearth to ...\" step is hidden while your hearthstone is bound somewhere else or cooling down, and a step that sends you there by flight path or on foot is shown instead. /fr bind shows how the guide reads your hearthstone.")
 general:Check("flightFallback", "Travel step when a flight path is missing",

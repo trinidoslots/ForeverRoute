@@ -18,6 +18,7 @@
 //   A6  flight paths: ".fly" without an earlier ".fp", guarded ".fp" steps, names that match no flight master
 //   A7  Eastern Kingdoms world coordinates (".goto 1415/0,west,north") that were never converted from the Wrath
 //       map to Forever's (Vanilla) one, so they land in the wrong zone. --emit-coord-fixes writes CoordFixes.lua
+//   A8  GuideFixes.lua (steps the addon leaves out): an entry that matches no step. The other rules do not see those steps.
 //
 // The tag rules ("<< Horde Shaman/Mage", "!Undead", "(A/B)") mirror FR.Applies in Conditions.lua; #include
 // is expanded like Expand() in Parser.lua. A finding that was reviewed and is fine goes into
@@ -29,7 +30,7 @@ const path = require("path");
 const ROOT = path.resolve(__dirname, "..");
 const args = process.argv.slice(2);
 const opt = (name) => { const i = args.indexOf("--" + name); return i < 0 ? null : (args[i + 1] && !args[i + 1].startsWith("--") ? args[i + 1] : true); };
-const RULES = (opt("rule") || "A1,A2,A3,A4,A6,A7" + (opt("langs") ? ",A5" : "")).toString().split(",");
+const RULES = (opt("rule") || "A1,A2,A3,A4,A6,A7,A8" +(opt("langs") ? ",A5" : "")).toString().split(",");
 const FILE_FILTER = opt("file");
 
 // ---- tags ------------------------------------------------------------------------------------------
@@ -153,6 +154,33 @@ function hdr(g, key, c) {
 	return undefined;
 }
 
+// ---- steps the addon leaves out (GuideFixes.lua) ------------------------------------------------------
+// The keys are step signatures as ParseLine in Parser.lua builds them: "step[<<tag]", then "#dir value" and ".cmd args"
+// for the lines that apply to the player (target / mob / unitscan / link / macro / timer left out), "+" and "*" lines.
+const DROP_STEPS = new Map();   // signature -> matched a step in some guide
+try {
+	for (const m of fs.readFileSync(path.join(ROOT, "GuideFixes.lua"), "utf8").matchAll(/^\s*\["(step[^"]*)"\]/gm)) DROP_STEPS.set(m[1], false);
+} catch (e) { /* no GuideFixes.lua */ }
+const SIG_MASKED = new Set(["target", "targetnpc", "mob", "unitscan", "link", "macro", "timer"]);
+const DIRECTIVE_TYPOS = { completewity: "completewith", lable: "label", sofcore: "softcore" };
+function sigOf(s, lines) {
+	const parts = [s.tag ? "step<<" + s.tag : "step"];
+	for (const e of lines) {
+		if (e.dir) parts.push("#" + (DIRECTIVE_TYPOS[e.dir] || e.dir) + " " + e.val);
+		else if (e.cmd) { if (!SIG_MASKED.has(e.cmd)) parts.push("." + e.cmd + " " + e.args); }
+		else if (e.raw[0] === "+") parts.push("+");
+		else if (e.raw[0] === "*") parts.push("*");
+	}
+	return parts.join("|");
+}
+function isDropped(s, lines) {
+	if (!DROP_STEPS.size) return false;
+	const sig = sigOf(s, lines);
+	if (!DROP_STEPS.has(sig)) return false;
+	DROP_STEPS.set(sig, true);
+	return true;
+}
+
 // ---- flattening (one guide, one player) ------------------------------------------------------------
 // Returns steps with only the lines that apply to the player. Steps keep their guide and line of origin.
 function flatten(g, c, from, to, seen) {
@@ -162,6 +190,7 @@ function flatten(g, c, from, to, seen) {
 	for (const s of g.steps) {
 		if (!evalTag(s.tag, c)) continue;
 		const lines = s.lines.filter((e) => evalTag(e.tag, c));
+		if (isDropped(s, lines)) continue;
 		const inc = lines.find((e) => e.dir === "include");
 		if (inc) {
 			if (started) {
@@ -656,6 +685,20 @@ if (RULES.includes("A5")) {
 	}
 }
 
+// ---- A8: GuideFixes.lua entries that match no step -------------------------------------------------
+// A step RestedXP fixed in a newer release (or an entry with a typo) stays in the list for nothing.
+if (RULES.includes("A8")) {
+	const generic = [{ faction: "Horde", race: "Orc", cls: "Warrior" }, { faction: "Alliance", race: "Human", cls: "Warrior" }];
+	for (const g of guides) {
+		const combos = combosFor(g);
+		for (const s of g.steps) for (const c of (combos.length ? combos : generic)) {
+			if (!evalTag(s.tag, c)) continue;
+			isDropped(s, s.lines.filter((e) => evalTag(e.tag, c)));
+		}
+	}
+	for (const [sig, used] of DROP_STEPS) if (!used) report("A8", sig, "GuideFixes.lua entry matches no step: " + sig + " (RestedXP fixed it? typo? remove the entry)", null, "GuideFixes.lua");
+}
+
 // ---- output ----------------------------------------------------------------------------------------
 let allow = [];
 const allowFile = path.join(__dirname, "audit-allow.json");
@@ -669,7 +712,7 @@ for (const f of out) {
 	counts[f.rule] = (counts[f.rule] || 0) + 1;
 	if (!allowed(f)) open++;
 }
-const names = { A3h: "quests held for long (info)", A1: "hearthstone", A2: "references", A3: "quests", A4: "commands", A5: "translations", A6: "flight paths", A7: "continent coordinates" };
+const names = { A3h: "quests held for long (info)", A1: "hearthstone", A2: "references", A3: "quests", A4: "commands", A5: "translations", A6: "flight paths", A7: "continent coordinates", A8: "guide fixes" };
 for (const rule of RULES) {
 	const list = out.filter((f) => f.rule === rule);
 	console.log("\n== " + rule + " " + (names[rule] || "") + ": " + list.length + " finding(s)");

@@ -253,6 +253,9 @@ local DE = {
 	["Unlock window"] = "Fenster entsperren",
 	["Hide window"] = "Fenster ausblenden",
 	["Close"] = "Schließen",
+	["Click here for the link"] = "Hier klicken für den Link",
+	["Click to copy the link"] = "Klicken, um den Link zu kopieren",
+	["Press Ctrl+C to copy the link, then paste it into your browser."] = "Drückt Strg+C, um den Link zu kopieren, und fügt ihn in euren Browser ein.",
 	-- Element texts
 	["Accept %s"] = "Nehmt die Quest %s an",
 	["Turn in %s"] = "Gebt die Quest %s ab",
@@ -578,6 +581,44 @@ local DE = {
 	["3. Start the game again."] = "3. Starte das Spiel neu.",
 	["Update ForeverRoute"] = "ForeverRoute aktualisieren",
 	["Copy this text (Ctrl+C) if you need it later."] = "Kopiere diesen Text (Strg+C), falls du ihn später brauchst.",
+	-- Route suggestions (Adapt.lua)
+	["Skip trip"] = "Reise überspringen",
+	["Never"] = "Nie",
+	["Nothing is left to do in %s: the %d steps up to the next trip are done, skipped or cannot be taken. Skip the trip and those steps?"] =
+		"In %s ist nichts mehr zu tun: Die %d Schritte bis zur nächsten Reise sind erledigt, übersprungen oder nicht möglich. Die Reise und diese Schritte überspringen?",
+	["Nothing is left to do after this trip: the %d steps up to the next trip are done, skipped or cannot be taken. Skip the trip and those steps?"] =
+		"Nach dieser Reise ist nichts mehr zu tun: Die %d Schritte bis zur nächsten Reise sind erledigt, übersprungen oder nicht möglich. Die Reise und diese Schritte überspringen?",
+	["Skipped the trip and %d step(s) after it: nothing left to do there. Step history lists them."] =
+		"Reise und %d Schritt(e) danach übersprungen: Dort ist nichts mehr zu tun. Der Schrittverlauf listet sie auf.",
+	["Forgot the suggestions you turned off."] = "Die abgelehnten Vorschläge wurden vergessen.",
+	["Do it now"] = "Jetzt erledigen",
+	["Add quest"] = "Quest hinzufügen",
+	["On your way: %s (level %d, about %d%% of a level) from %s, %d yd from your route. Add it? The guide goes on afterwards."] =
+		"Auf deinem Weg: %s (Stufe %d, etwa %d%% einer Stufe) von %s, %d yd von deiner Route entfernt. Hinzufügen? Danach geht der Guide weiter.",
+	["(You are behind this guide's level.)"] = "(Du bist unter der Stufe dieses Guides.)",
+	["Offer quests along the way"] = "Quests auf dem Weg anbieten",
+	["A quest the guides do not mention, that you can accept, whose giver stands where you are (or where the next steps lead) and whose objectives and turn-in are close by, is offered on a card. \"Add quest\" runs a short detour that accepts it, does it and then goes back to the guide. Needs the Questie addon. /fr adapt shows what was found."] =
+		"Eine Quest, die die Guides nicht erwähnen, die du annehmen kannst, deren Questgeber dort steht, wo du bist (oder wohin die nächsten Schritte führen), und deren Ziele und Abgabe in der Nähe liegen, wird auf einer Karte angeboten. \"Quest hinzufügen\" startet einen kurzen Umweg, der sie annimmt, erledigt und dann zum Guide zurückkehrt. Braucht das Addon Questie. /fr adapt zeigt, was gefunden wurde.",
+	["Skip them"] = "Überspringen",
+	["Other guide"] = "Anderer Guide",
+	["Keep them"] = "Behalten",
+	["You are level %d, ahead of this guide (levels %d-%d). %d quest(s) ahead give little or no XP at your level: %s. Skip them?"] =
+		"Du bist Stufe %d und damit vor diesem Guide (Stufen %d-%d). %d Quest(s) davor geben auf deiner Stufe wenig oder keine Erfahrung: %s. Überspringen?",
+	["Skipped %d quest(s) that give little XP at your level. /fr missed lists them."] =
+		"%d Quest(s) übersprungen, die auf deiner Stufe wenig Erfahrung geben. /fr missed listet sie auf.",
+	["Offer to drop low-XP quests when ahead"] = "Quests mit wenig Erfahrung anbieten zu überspringen, wenn du voraus bist",
+	["When you are two or more levels above the guide, a card offers to skip the quests still ahead that are grey for you or give far less XP than the others. Quests that a quest you keep needs stay. /fr missed lists them and can bring them back. Needs the Questie addon."] =
+		"Bist du zwei oder mehr Stufen über dem Guide, bietet eine Karte an, die noch kommenden Quests zu überspringen, die für dich grau sind oder viel weniger Erfahrung geben als die anderen. Quests, die eine behaltene Quest braucht, bleiben. /fr missed listet sie auf und kann sie zurückholen. Braucht das Addon Questie.",
+	["Step %d (%s) is only %d yd away, while this step is %d yd away. Do it now?"] =
+		"Schritt %d (%s) ist nur %d yd entfernt, dieser Schritt dagegen %d yd. Jetzt erledigen?",
+	["Offer a nearby later step first"] = "Nahen späteren Schritt zuerst anbieten",
+	["When the current step is far away and one of the next steps (quests you can accept, turn in or work on) is right where you stand, a card offers to do that one first. The guide goes back to the step you left once it is done. /fr adapt shows what the guide sees."] =
+		"Ist der aktuelle Schritt weit weg und einer der nächsten Schritte (Quests, die du annehmen, abgeben oder bearbeiten kannst) liegt genau dort, wo du stehst, bietet eine Karte an, ihn zuerst zu erledigen. Danach kehrt der Guide zum verlassenen Schritt zurück. /fr adapt zeigt, was der Guide sieht.",
+	["Offer to skip trips with nothing left to do"] = "Reisen ohne Aufgaben zum Überspringen anbieten",
+	["When a flight, hearthstone or zone step leads to steps whose quests are all done, skipped or cannot be accepted (up to the next trip), a card offers to skip the trip. Nothing is skipped without your click. /fr adapt shows what the guide sees."] =
+		"Führt ein Flug-, Ruhestein- oder Gebietsschritt zu Schritten, deren Quests alle erledigt, übersprungen oder nicht annehmbar sind (bis zur nächsten Reise), bietet eine Karte an, die Reise zu überspringen. Ohne deinen Klick wird nichts übersprungen. /fr adapt zeigt, was der Guide sieht.",
+	["what the route suggestions (skip a trip ...) see right now, or forget the suggestions you turned off"] =
+		"was die Routenvorschläge (Reise überspringen ...) gerade sehen, oder die abgelehnten Vorschläge vergessen",
 }
 
 local TABLES = { deDE = DE }

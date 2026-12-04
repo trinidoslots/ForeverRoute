@@ -446,6 +446,7 @@ end
 -- what makes the quest available.
 local UNAVAIL_DELAY = 1.5
 FR.unavail = setmetatable({}, { __mode = "k" })   -- [step] = { since = time, why = "prereq" | "level", level = n }
+FR.skipWhy = setmetatable({}, { __mode = "k" })   -- [step] = reason: a step skipped for the player by a suggestion (Adapt.lua)
 local candidate   -- the step SkipForward is looking at right now
 
 function FR:UnavailableReason(step)
@@ -577,7 +578,7 @@ end
 
 function FR:FinishReason(step)
 	if step.empty or step.blank then return "nothing to do in this step" end
-	if self:IsManuallySkipped(step) then return "skipped by you" end
+	if self:IsManuallySkipped(step) then return self.skipWhy[step] or "skipped by you" end
 	local need = tonumber(step.level)
 	if need and (UnitLevel("player") or 1) < need then return "needs level " .. need end
 	for _, e in ipairs(step.elements) do
@@ -631,6 +632,7 @@ local QUEST_CONDS = { onquest = true, turnedin = true, ready = true }
 
 local function PassKind(self, s)
 	if self:IsStepSkipped(s) then
+		if self.skipWhy[s] and self:IsManuallySkipped(s) then return "skipped", true, false end
 		if self:IsManuallySkipped(s) then return "skipped", false, false end
 		for _, e in ipairs(s.elements) do
 			if e.cond and CondFails(e) and QUEST_CONDS[e.cond] then return "skipped", false, true end
@@ -757,6 +759,12 @@ function FR:SaveState()
 		ForeverRouteCharDB.guide, ForeverRouteCharDB.step, ForeverRouteCharDB.stepKey = d.originTitle, d.originStep, d.originKey
 		return
 	end
+	-- A step done ahead of time (Adapt.lua, FR:PeekStep): the step it was taken from is the saved place.
+	local pk = self.peek
+	if pk and pk.guide == self.current and pk.guide.steps[pk.from] then
+		ForeverRouteCharDB.guide, ForeverRouteCharDB.step, ForeverRouteCharDB.stepKey = pk.guide.title, pk.from, pk.fromKey
+		return
+	end
 	ForeverRouteCharDB.guide = self.current and self.current.title
 	ForeverRouteCharDB.step = self.stepIndex
 	ForeverRouteCharDB.stepKey = self:CurrentStepKey()
@@ -780,7 +788,7 @@ function FR:SetGuide(title, step, stepKey, noSkip)
 	step = IndexOfKey(g, stepKey) or step
 	self.stepIndex = math.max(1, math.min(step or 1, #g.steps))
 	self.wpOverride = nil
-	self.returnTo, self.pinnedStep, self.replaying = nil, nil, false
+	self.returnTo, self.pinnedStep, self.replaying, self.peek = nil, nil, false, nil
 	if not noSkip then self:SkipForward(true) end   -- noSkip: open exactly this step (the step history)
 	self:SaveState()
 	self:UpdateUI()
@@ -791,7 +799,7 @@ function FR:RestartGuide()
 	local g = self.current
 	if not g then return end
 	self:ClearMarks(g.title)
-	self.returnTo, self.pinnedStep, self.replaying = nil, nil, false
+	self.returnTo, self.pinnedStep, self.replaying, self.peek = nil, nil, false, nil
 	self.stepIndex = 1
 	self:SkipForward(true)
 	self:SaveState()
@@ -848,6 +856,7 @@ end
 function FR:MoveTo(i)
 	local g = self.current
 	if not (g and g.steps[i]) then return end
+	self.peek = nil   -- moving by hand ends a step done ahead of time (Adapt.lua)
 	-- Going to a step you skipped takes it back: it is a step to do again.
 	self:SetManuallySkipped(g.steps[i], false)
 	-- Moving forward by hand past steps that are not finished: they are noted as left open.
@@ -889,6 +898,19 @@ function FR:ConfirmFinish()
 	self:Confirm(FR.L["This is the last step. Load the next guide?"], function() FR:OnGuideFinished() end)
 end
 
+-- A step was done ahead of time (Adapt.lua, FR:PeekStep) and is over: back to the step it was taken from.
+-- Returns false when there was nothing to go back to.
+local function LeavePeek(self)
+	local pk, g = self.peek, self.current
+	self.peek = nil
+	if not (pk and g and pk.guide == g and g.steps[pk.from]) then return false end
+	self.returnTo, self.replaying, self.replayCount = nil, false, 0
+	self.wpOverride, self.pinnedStep = nil, nil
+	self.stepIndex = pk.from
+	self:SkipForward(true)
+	return true
+end
+
 -- "Skip step": marks step `i` (the current one by default) as skipped. Skipping
 -- the current step moves on; a step further down is just marked and passed
 -- when it comes up. Side steps (#completewith / #sticky) simply go away.
@@ -902,6 +924,16 @@ function FR:SkipStep(i)
 		self:SaveState()
 		self:QueueRefresh()
 		return
+	end
+	if self.peek then
+		-- A step done ahead of time: skipping it goes back to where it was taken from.
+		self:SetManuallySkipped(step, true)
+		if self.RecordStep then self:RecordStep(step, "skipped") end
+		if LeavePeek(self) then
+			self:SaveState()
+			self:UpdateUI()
+			return
+		end
 	end
 	local nextI = self:NextVisibleIndex(step.idx)
 	if not nextI then
@@ -978,7 +1010,7 @@ function FR:OnRouteSettingsChanged()
 		end
 	end
 	self.sideSeen, self.doneSeen = nil, nil
-	self.returnTo, self.pinnedStep, self.replaying = nil, nil, false
+	self.returnTo, self.pinnedStep, self.replaying, self.peek = nil, nil, false, nil
 	self.stepIndex = math.max(1, at)
 	self.wpOverride = nil
 	self.listDirty = true
@@ -1069,6 +1101,11 @@ local function Advance(self)
 			self.passNotice = nil
 		end
 	end
+	-- A step done ahead of time is over: back to the step it was taken from (Adapt.lua).
+	if self.peek and LeavePeek(self) then
+		self:SaveState()
+		return
+	end
 	local back = self.returnTo
 	if back and back > self.stepIndex and g.steps[back] then
 		local i = self.stepIndex + 1
@@ -1099,8 +1136,10 @@ end
 
 -- Called after any event that can change progress.
 function FR:Refresh()
+	if self.peek and self.peek.guide ~= self.current then self.peek = nil end
 	if self.current then LatchAreas(self) end
 	if self.UpdateMissingQuest then self:UpdateMissingQuest() end
+	if self.UpdateSuggestions then self:UpdateSuggestions() end
 	if self.current and self:Get("autoAdvance") then
 		local step = self:GetStep()
 		local finished = step and self:IsStepFinished(step)
