@@ -436,41 +436,46 @@ local function CondFails(e)
 	return false
 end
 
--- Quests that cannot be accepted ----------------------------------------------------
--- A step whose only open lines are "accept" lines of quests that Questie says cannot be taken
--- (pre-quest missing, exclusive quest done, wrong race / class, level too low) is passed, with
--- the reason in the step history. Only the step that is about to become the current one is
--- looked at, and only after it has stayed that way for UNAVAIL_DELAY seconds: Questie notes a
--- turn-in a moment after the game does, and a step further down may still become possible.
--- A step with anything else to do (a turn-in, an objective) is never passed, since that may be
--- what makes the quest available.
+-- Quests the quest giver does not offer ----------------------------------------------
+-- A step whose only open lines are "accept" lines of quests that the quest giver did not offer
+-- when you opened their dialog is passed, with the reason in the step history. Nothing is passed
+-- before you stood in front of the NPC and talked to them: the addons' opinion about a quest
+-- (Questie) never skips a step. QuestAuto.lua fills FR.notOffered from the open dialog. The step
+-- has to stay that way for UNAVAIL_DELAY seconds, so a quest that was just accepted counts as done
+-- and not as passed. A step with anything else to do (a turn-in, an objective) is never passed,
+-- since that may be what makes the quest available.
 local UNAVAIL_DELAY = 1.5
-FR.unavail = setmetatable({}, { __mode = "k" })   -- [step] = { since = time, why = "prereq" | "level", level = n }
+FR.notOffered = FR.notOffered or {}                 -- [questID] = { npc = id, name = NPC name } (this session only)
+FR.unavail = setmetatable({}, { __mode = "k" })   -- [step] = { since = time, why = "notoffered", npc = NPC name }
 FR.skipWhy = setmetatable({}, { __mode = "k" })   -- [step] = reason: a step skipped for the player by a suggestion (Adapt.lua)
 local candidate   -- the step SkipForward is looking at right now
 
+-- "notoffered", NPC name: every open line of the step is an "accept" whose quest the NPC you talked
+-- to did not offer. nil in every other case (also when you have not talked to the NPC yet).
 function FR:UnavailableReason(step)
 	if not self:Get("skipUnavailable") then return nil end
-	local why, level
+	local any, who = false, nil
 	for _, e in ipairs(step.elements) do
 		local done, completable = self:ElementState(step, e)
 		if completable and not done and e.kind ~= "goto" then
 			if e.kind ~= "accept" then return nil end
-			local avail, w, l = false, nil, nil
-			for _, id in ipairs(e.qids or { e.qid }) do   -- ".acceptmultiple": one available id is enough
-				local ok, w2, l2 = FR.QuestAvailable(id)
-				if ok then avail = true break end
-				w, l = w or w2, l or l2
+			local first
+			for _, id in ipairs(e.qids or { e.qid }) do   -- ".acceptmultiple": one offered id is enough
+				local r = FR.notOffered[id]
+				if not r then return nil end
+				first = first or r
 			end
-			if avail then return nil end
-			why, level = why or w, level or l
+			if not first then return nil end
+			any = true
+			who = who or first.name
 		end
 	end
-	return why, level
+	if not any then return nil end
+	return "notoffered", who or ""
 end
 
 function FR:IsStepUnavailable(step)
-	local why, level = self:UnavailableReason(step)
+	local why, npc = self:UnavailableReason(step)
 	local rec = self.unavail[step]
 	if not why then
 		if rec then self.unavail[step] = nil end
@@ -478,11 +483,11 @@ function FR:IsStepUnavailable(step)
 	end
 	local now = GetTime()
 	if not rec then
-		self.unavail[step] = { since = now, why = why, level = level }
+		self.unavail[step] = { since = now, why = why, npc = npc }
 		C_Timer.After(UNAVAIL_DELAY + 0.1, function() FR:QueueRefresh() end)
 		return false
 	end
-	rec.why, rec.level = why, level
+	rec.why, rec.npc = why, npc
 	return now - rec.since >= UNAVAIL_DELAY
 end
 
@@ -591,9 +596,8 @@ function FR:FinishReason(step)
 	-- Only while the quests are still unavailable now: a step finished by accepting the quest keeps
 	-- its normal reason (the stored record may be left over from before the accept).
 	if u and self:Get("skipUnavailable") and GetTime() - u.since >= UNAVAIL_DELAY and self:UnavailableReason(step) then
-		if u.why == "level" then return "missing pre-requisites: needs level " .. tostring(u.level) end
-		if u.why == "other" then return "the quest cannot be accepted (Questie says it is unavailable)" end
-		return "missing pre-requisites: a quest before it is missing"
+		local who = (u.npc and u.npc ~= "") and u.npc or "the quest giver"
+		return who .. " does not offer the quest (you talked to them)"
 	end
 	local parts = {}
 	for _, e in ipairs(step.elements) do
@@ -637,7 +641,7 @@ local function PassKind(self, s)
 		for _, e in ipairs(s.elements) do
 			if e.cond and CondFails(e) and QUEST_CONDS[e.cond] then return "skipped", false, true end
 		end
-		-- Passed because Questie says its quests cannot be accepted: worth telling.
+		-- Passed because the quest giver did not offer its quests: worth telling.
 		if self.unavail[s] then return "skipped", false, true end
 		return "skipped", true, false
 	end
@@ -1090,11 +1094,8 @@ local function Advance(self)
 			local u = self.unavail[leaving]
 			if u and not self:IsManuallySkipped(leaving) and FR.StepSummary then
 				local what = FR.StepSummary(leaving)
-				if u.why == "level" then
-					self:Print(string.format(FR.L["Skipped: %s - needs level %d."], what, u.level or 0))
-				else
-					self:Print(string.format(FR.L["Skipped: %s - missing pre-requisites."], what))
-				end
+				local who = (u.npc and u.npc ~= "") and u.npc or FR.L["the quest giver"]
+				self:Print(string.format(FR.L["Skipped: %s - %s does not offer it."], what, who))
 			end
 		else
 			self:RecordStep(leaving, "done")

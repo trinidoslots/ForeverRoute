@@ -69,6 +69,67 @@ local function NpcId()
 	if kind == "Creature" or kind == "Vehicle" then return id end
 end
 
+-- What the quest giver offers ------------------------------------------------------------
+-- An accept step is only passed because "the quest is not available" after you stood in front of the
+-- giver and opened their dialog and the quest was not in it (Engine.lua, FR:UnavailableReason).
+-- FR.notOffered[qid] = { npc = id, name = NPC name } lives for this session only. Nothing is noted
+-- when the NPC is not the giver of the quest, or when the list cannot be read with certainty.
+FR.notOffered = FR.notOffered or {}
+
+-- Is the NPC whose dialog is open the giver of the quest line `qid` of this step?
+local function IsGiver(step, qid, npc, name)
+	if npc and FR.QuestGiverNpcs then
+		for _, id in ipairs(FR.QuestGiverNpcs(qid)) do
+			if id == npc then return true end
+		end
+	end
+	if name == "" then return false end
+	local low = name:lower()
+	for _, t in ipairs(step.elements) do
+		if t.kind == "target" and t.targets then
+			for _, n in ipairs(t.targets) do
+				n = tostring(n)
+				if npc and t.npcIds and t.npcIds[n] == npc then return true end
+				if n:lower() == low or tostring(FR.NpcName(n)):lower() == low then return true end
+			end
+		end
+	end
+	return false
+end
+
+-- `offers` = the quests the open dialog offers: a list of { id = questID or nil, title = text or nil }.
+local function RecordOffers(offers)
+	if not (ForeverRouteDB and FR:Get("skipUnavailable")) then return end
+	local npc, name = NpcId(), FR.SafeText(UnitName, "npc")
+	local changed = false
+	for _, step in ipairs(FR:GetActiveSteps()) do
+		for _, e in ipairs(step.elements) do
+			if e.kind == "accept" and not e.cond and not FR:ElementState(step, e) then
+				for _, qid in ipairs(e.qids or { e.qid }) do
+					local title = FR.QuestTitle(qid)
+					local offered, unsure = false, false
+					for _, o in ipairs(offers) do
+						if o.id and o.id > 0 then
+							if o.id == qid then offered = true end
+						elseif title then
+							if o.title == title then offered = true end
+						else
+							unsure = true   -- an entry without an id and no title to compare with
+						end
+					end
+					if offered then
+						if FR.notOffered[qid] then FR.notOffered[qid], changed = nil, true end
+					elseif not unsure and not FR.notOffered[qid] and IsGiver(step, qid, npc, name)
+						and not FR.IsOnQuest(qid) and not FR.IsQuestCompleted(qid) then
+						FR.notOffered[qid], changed = { npc = npc, name = name }, true
+					end
+				end
+			end
+		end
+	end
+	if changed then FR:QueueRefresh() end
+end
+
 -- Gossip automation, like RestedXP: the steps on screen can ask for options
 -- of the talk window (.skipgossip / .skipgossipid). Hold Shift to do it by hand.
 local function SelectGossip()
@@ -144,6 +205,11 @@ function handlers.GOSSIP_CLOSED() ResetGossipCycle() end
 function handlers.GOSSIP_SHOW()
 	local G = C_GossipInfo
 	if not G then return end
+	if G.GetAvailableQuests then
+		local offers = {}
+		for _, q in ipairs(G.GetAvailableQuests() or {}) do offers[#offers + 1] = { id = q.questID, title = q.title } end
+		RecordOffers(offers)
+	end
 	if SelectGossip() then return end
 	local accept, turnin = Wanted()
 	if Enabled("autoTurnin") and G.GetActiveQuests then
@@ -166,6 +232,16 @@ end
 
 -- NPC without gossip that offers several quests.
 function handlers.QUEST_GREETING()
+	if GetNumAvailableQuests and GetAvailableTitle then
+		local offers = {}
+		for i = 1, GetNumAvailableQuests() do
+			offers[#offers + 1] = {
+				id = GetAvailableQuestID and GetAvailableQuestID(i) or nil,
+				title = GetAvailableTitle(i),
+			}
+		end
+		RecordOffers(offers)
+	end
 	local accept, turnin = Wanted()
 	if Enabled("autoTurnin") and GetNumActiveQuests then
 		for i = 1, GetNumActiveQuests() do
@@ -189,7 +265,14 @@ function handlers.QUEST_GREETING()
 	end
 end
 
+-- Availability may have changed: what the NPCs did not offer before is asked again.
+function handlers.QUEST_TURNED_IN() wipe(FR.notOffered) end
+function handlers.PLAYER_LEVEL_UP() wipe(FR.notOffered) end
+
 function handlers.QUEST_DETAIL()
+	-- A quest that is shown is offered: it is not "not offered" any more.
+	local shown = CurrentQuestID()
+	if shown then FR.notOffered[shown] = nil end
 	if not Enabled("autoAccept") then return end
 	local id = CurrentQuestID()
 	local accept = Wanted()

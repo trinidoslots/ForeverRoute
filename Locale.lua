@@ -435,9 +435,9 @@ local DE = {
 	["Fly automatically"] = "Automatisch fliegen",
 	["A \"Fly to ...\" step takes the flight as soon as you open the map of a flight master. Hold Shift to choose by hand."] =
 		"Ein „Fliege nach …“-Schritt nimmt den Flug, sobald du die Karte eines Flugmeisters öffnest. Umschalt gedrückt halten, um selbst zu wählen.",
-	["Skip quests I cannot accept"] = "Quests überspringen, die ich nicht annehmen kann",
-	["Passes a step whose quest you cannot take (a quest before it is missing, you are too low a level, the quest excludes one you have, or it is not for your race or class). Needs the Questie addon. Going back to the step shows it again."] =
-		"Überspringt einen Schritt, dessen Quest du nicht annehmen kannst (eine vorherige Quest fehlt, deine Stufe ist zu niedrig, die Quest schließt eine andere aus, die du hast, oder sie ist nicht für deine Rasse oder Klasse). Benötigt das Addon Questie. Geht man zum Schritt zurück, wird er wieder angezeigt.",
+	["Skip quests the quest giver does not offer"] = "Quests überspringen, die der Questgeber nicht anbietet",
+	["When you talk to the quest giver of an accept step and the quest is not in their list, the step is passed. Nothing is skipped before you have talked to them. Going back to the step shows it again."] =
+		"Wenn du mit dem Questgeber eines Annahme-Schritts sprichst und die Quest nicht in seiner Liste steht, wird der Schritt übersprungen. Vor dem Gespräch wird nichts übersprungen. Geht man zum Schritt zurück, wird er wieder angezeigt.",
 	-- Hearthstone (Hearth.lua)
 	["Travel step when the hearthstone does not fit"] = "Reiseschritt, wenn der Ruhestein nicht passt",
 	["A \"Hearth to ...\" step is hidden while your hearthstone is bound somewhere else or cooling down, and a step that sends you there by flight path or on foot is shown instead. /fr bind shows how the guide reads your hearthstone."] =
@@ -484,8 +484,8 @@ local DE = {
 	["You have not skipped any quest."] = "Du hast keine Quest übersprungen.",
 	["Quests you skipped (/fr missed clear forgets them):"] = "Von dir übersprungene Quests (/fr missed clear vergisst sie):",
 	["list the quests you skipped from the missing-quest card, or forget them"] = "die über die Karte für fehlende Quests übersprungenen Quests auflisten oder vergessen",
-	["Skipped: %s - missing pre-requisites."] = "Übersprungen: %s – Voraussetzungen fehlen.",
-	["Skipped: %s - needs level %d."] = "Übersprungen: %s – benötigt Stufe %d.",
+	["Skipped: %s - %s does not offer it."] = "Übersprungen: %s – %s bietet sie nicht an.",
+	["the quest giver"] = "der Questgeber",
 	["When the guide passes steps that were already done in the game (or that need a quest you do not have), a note above the steps says so. Click it to go back to the first of them. Right-click menu > History lists them all."] =
 		"Übergeht der Guide Schritte, die im Spiel schon erledigt waren (oder eine Quest brauchen, die du nicht hast), weist ein Hinweis über den Schritten darauf hin. Ein Klick darauf führt zum ersten davon zurück. Rechtsklick-Menü > Verlauf listet alle auf.",
 	["How close you have to get to a spot for a travel step to count as reached."] = "Wie nah du an einen Ort heran musst, damit ein Reiseschritt als erreicht gilt.",

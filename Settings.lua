@@ -624,8 +624,8 @@ general:Check("autoBank", "Deposit and withdraw at the bank",
 	"A step with \"Deposit\" or \"Withdraw\" items moves them between your bags and the bank as soon as you open the bank window (whole stacks, only the items the step lists). Hold Shift to do it by hand.")
 general:Check("autoFly", "Fly automatically",
 	"A \"Fly to ...\" step takes the flight as soon as you open the map of a flight master. Hold Shift to choose by hand.")
-general:Check("skipUnavailable", "Skip quests I cannot accept",
-	"Passes a step whose quest you cannot take (a quest before it is missing, you are too low a level, the quest excludes one you have, or it is not for your race or class). Needs the Questie addon. Going back to the step shows it again.")
+general:Check("skipUnavailable", "Skip quests the quest giver does not offer",
+	"When you talk to the quest giver of an accept step and the quest is not in their list, the step is passed. Nothing is skipped before you have talked to them. Going back to the step shows it again.")
 general:Check("missingQuestPrompt", "Offer a route for missing quests",
 	"When a step needs a quest that is not in your quest log (or cannot be accepted because a quest before it is missing), a card offers to create a route that gets it, or to skip it, and lists the later quests you may miss. Uses the Questie addon when it is installed.")
 general:Check("adaptTravel", "Offer to skip trips with nothing left to do",

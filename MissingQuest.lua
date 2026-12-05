@@ -57,6 +57,13 @@ local function Entity(kind, id, key)
 	if ok then return v end
 end
 
+-- Creature ids that start the quest according to Questie (QuestAuto.lua checks the NPC you talk to against them).
+function FR.QuestGiverNpcs(qid)
+	local by = Q(qid, "startedBy")
+	local list = type(by) == "table" and by[1] or nil
+	return type(list) == "table" and list or {}
+end
+
 local function Module(name)
 	local loader = _G.QuestieLoader
 	if loader and loader.ImportModule then
