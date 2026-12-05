@@ -120,33 +120,17 @@ local function ShowPinTooltip(owner, pin)
 	GameTooltip:Show()
 end
 
--- Shared look: just the outlined number, no background, in the purple of
--- RestedXP's map numbers. The current step is larger and fully opaque,
--- later steps fade a little.
-local PURPLE = { 206 / 210, 123 / 210, 1 }
-
--- The minimap scrolls smoothly and the pins library moves our frames to fractional offsets every frame. A
--- FontString snaps its glyphs to whole screen pixels by default, so the number would jump while everything around
--- it (the map, Questie's marks, EllesmereUI's unsnapped textures) glides. Questie turns snapping off on its
--- textures for the same reason. The flag belongs to the object; it is set again after every style change.
-local snapSupported = nil
-local function Unsnap(fs)
-	if snapSupported == false then return end
-	if not (fs.SetSnapToPixelGrid and fs.SetTexelSnappingBias) then snapSupported = false return end
-	pcall(fs.SetSnapToPixelGrid, fs, false)
-	pcall(fs.SetTexelSnappingBias, fs, 0)
-	snapSupported = true
-end
+-- Shared look: just the outlined number, no background, in the purple of RestedXP's map numbers. The current
+-- step is larger and fully opaque, later steps fade a little. The look itself lives in UI.lua
+-- (FR.StyleStepNumber), because the level badges on the talent window use it too and must always match.
+local Unsnap = FR.UnsnapText
 
 local function Style(f, pin, small)
-	local size = pin.current and (small and 10 or 14) or (small and 8 or 11)
-	local file = FR.FontFile and FR.FontFile(true) or FONT
-	if f.num:SetFont(file, size, "OUTLINE") == false then f.num:SetFont(FONT, size, "OUTLINE") end
+	local alpha = FR.StyleStepNumber(f.num, pin.current, pin.order, small)
 	f.num:SetText(pin.label)
-	f.num:SetTextColor(PURPLE[1], PURPLE[2], PURPLE[3])
 	local w = math.max(f.num:GetStringWidth() or 8, f.num:GetStringHeight() or 8) + 2
 	f:SetSize(w, (f.num:GetStringHeight() or 8) + 2)
-	f:SetAlpha(pin.current and 1 or math.max(0.6, 0.9 - (pin.order - 1) * 0.06))
+	f:SetAlpha(alpha)
 	Unsnap(f.num)
 end
 
@@ -398,7 +382,7 @@ function FR:PrintPins()
 	local shown = 0
 	for _, f in ipairs(miniIcons) do if f.pin and f:IsShown() then shown = shown + 1 end end
 	self:Print(string.format("numbers: unsnapped text %s (set on the numbers: %s); minimap scale %.2f, shape %s, rotating %s; "
-		.. "world map pins %d, minimap pins %d (%d on the minimap now)", api, tostring(snapSupported),
+		.. "world map pins %d, minimap pins %d (%d on the minimap now)", api, tostring(FR.StepNumberSnapState()),
 		Minimap and Minimap:GetScale() or 0, tostring(shape), tostring(rotate), #worldPins, #minimapPins, shown))
 end
 

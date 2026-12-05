@@ -59,6 +59,8 @@ end
 
 -- Creature ids that start the quest according to Questie (QuestAuto.lua checks the NPC you talk to against them).
 function FR.QuestGiverNpcs(qid)
+	local ov = FR.QUEST_OVERRIDES and FR.QUEST_OVERRIDES[qid]   -- our own list (QuestOverrides.lua) wins
+	if ov and type(ov.givers) == "table" then return ov.givers end
 	local by = Q(qid, "startedBy")
 	local list = type(by) == "table" and by[1] or nil
 	return type(list) == "table" and list or {}
@@ -641,6 +643,49 @@ function FR:PrintMissed(clear)
 	for _, q in ipairs(ids) do
 		local why = (not given[q]) and pruned and pruned[q] and (", " .. tostring(pruned[q])) or ""
 		DEFAULT_CHAT_FRAME:AddMessage("   " .. QuestName(q) .. " |cff888888(" .. q .. why .. ")|r")
+	end
+end
+
+-- /fr quest <id> ----------------------------------------------------------------------------
+-- What Questie, the NPC dialogs of this session and our own list (QuestOverrides.lua) say about one quest.
+-- Run it far from the quest giver and again next to them to see what changes (for bug reports).
+local function Ids(t)
+	if type(t) ~= "table" then return tostring(t) end
+	local parts = {}
+	for _, v in ipairs(t) do parts[#parts + 1] = type(v) == "table" and ("{" .. Ids(v) .. "}") or tostring(v) end
+	return #parts > 0 and table.concat(parts, ",") or "-"
+end
+
+function FR:PrintQuestInfo(id)
+	id = tonumber(id)
+	if not id then
+		self:Print("/fr quest <quest id>")
+		return
+	end
+	local function P(s) DEFAULT_CHAT_FRAME:AddMessage("   " .. s) end
+	self:Print(string.format("Quest %d: %s", id, QuestName(id)))
+	local ov = FR.QUEST_OVERRIDES and FR.QUEST_OVERRIDES[id]
+	P("our list: " .. (ov and ("available=" .. tostring(ov.available) .. " givers=" .. Ids(ov.givers)) or "-"))
+	P("dialog this session: offered=" .. tostring(FR.offeredSeen and FR.offeredSeen[id] or false)
+		.. ", not offered=" .. tostring(FR.notOffered and FR.notOffered[id] ~= nil))
+	P("in log=" .. tostring(FR.IsOnQuest(id)) .. ", turned in=" .. tostring(FR.IsQuestCompleted(id)))
+	local ok, why, level = FR.QuestAvailable(id)
+	P("FR.QuestAvailable: " .. tostring(ok) .. (why and (" (" .. why .. (level and (" " .. level) or "") .. ")") or ""))
+	local db = Db()
+	if not db then
+		P("Questie: not loaded")
+		return
+	end
+	P(string.format("Questie fields: level %s (needs %s), preSingle %s, preGroup %s, exclusiveTo %s, next %s, parent %s, startedBy %s",
+		tostring(Q(id, "questLevel")), tostring(Q(id, "requiredLevel")), Ids(Q(id, "preQuestSingle")), Ids(Q(id, "preQuestGroup")),
+		Ids(Q(id, "exclusiveTo")), tostring(Q(id, "nextQuestInChain")), tostring(Q(id, "parentQuest")), Ids(Q(id, "startedBy"))))
+	if db.IsDoableVerbose then
+		local okv, text, _, state = pcall(db.IsDoableVerbose, id, false, true, true)
+		local name
+		if okv and type(db.DoableStates) == "table" then
+			for k, v in pairs(db.DoableStates) do if v == state then name = k end end
+		end
+		P("Questie IsDoable: " .. tostring(okv and text or "error") .. " [" .. tostring(name or state) .. "]")
 	end
 end
 

@@ -222,6 +222,14 @@ end
 -- when Questie says it cannot be accepted right now.
 function FR.QuestAvailable(id)
 	if not id then return true end
+	-- Our own overrides first (QuestOverrides.lua), then what an NPC's dialog showed this session
+	-- (QuestAuto.lua: an offered quest can be accepted), then Questie.
+	local ov = FR.QUEST_OVERRIDES and FR.QUEST_OVERRIDES[id]
+	if ov and ov.available ~= nil then
+		if ov.available then return true end
+		return false, "other"
+	end
+	if FR.offeredSeen and FR.offeredSeen[id] then return true end
 	local db = QuestieDB()
 	local questie = _G.Questie
 	if not (db and questie and questie.db and questie.db.char and questie.db.char.complete) then return true end

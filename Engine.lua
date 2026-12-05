@@ -432,6 +432,10 @@ local function CondFails(e)
 		local sub, hit = FR.SafeText(GetSubZoneText), false
 		for _, id in ipairs(e.ids) do if sub ~= "" and AreaName(id) == sub then hit = true end end
 		return hit ~= e.reverse
+	elseif c == "fbnear" then
+		-- The generated hearthstone / flight fallback steps (Parser.lua) only show once the step they stand
+		-- in for is the one you are on or the next (FR.FallbackNear, below).
+		return not FR.FallbackNear(e)
 	end
 	return false
 end
@@ -491,15 +495,52 @@ function FR:IsStepUnavailable(step)
 	return now - rec.since >= UNAVAIL_DELAY
 end
 
+-- Quest conditions ("isOnQuest", "isQuestTurnedIn", "isQuestComplete") change under the step's own feet:
+-- the first turn-in of a step removes its quest from the log, which fails a "quest is complete" condition
+-- while the step still has a turn-in and an accept to do. So while a quest dialog is open, and for
+-- QUEST_HOLD seconds after the last quest event, a quest condition that passed before is not allowed to
+-- fail. (QuestAuto.lua sets FR.dialogOpen and FR.questEventAt.)
+local QUEST_HOLD = 0.5
+local QUEST_COND = { onquest = true, turnedin = true, ready = true }
+FR.questEventAt = 0
+FR.dialogOpen = false
+FR.condOk = setmetatable({}, { __mode = "k" })    -- [step] = true: its conditions held the last time they were looked at
+-- Steps the player went back to that the guide had passed by itself: shown open, with unticked lines, until
+-- they are done or skipped by hand. Left when the step is left.
+FR.revisit = setmetatable({}, { __mode = "k" })
+
+local DIALOG_HOLD = 20   -- an open dialog only holds this long after its last event (a missed close event must not hold for good)
+local function QuestHold()
+	local since = GetTime() - (FR.questEventAt or 0)
+	return since < QUEST_HOLD or (FR.dialogOpen and since < DIALOG_HOLD)
+end
+
+-- A quest event happened (QuestAuto.lua): quest conditions are held for a moment, then looked at again.
+function FR:NoteQuestEvent()
+	self.questEventAt = GetTime()
+	C_Timer.After(QUEST_HOLD + 0.05, function() FR:QueueRefresh() end)
+end
+
 function FR:IsStepSkipped(step, depth)
 	if step.empty or step.blank then return true end
 	if self:IsManuallySkipped(step) then return true end
+	-- A step you went back to after the guide passed it: open again.
+	if self.revisit[step] then return false end
 	-- "#level N": the step is only for players of level N and up.
 	local need = tonumber(step.level)
 	if need and (UnitLevel("player") or 1) < need then return true end
+	local held = false
 	for _, e in ipairs(step.elements) do
-		if e.cond and CondFails(e) then return true end
+		if e.cond and CondFails(e) then
+			if QUEST_COND[e.cond] and self.condOk[step] and QuestHold() then
+				held = true
+			else
+				self.condOk[step] = nil
+				return true
+			end
+		end
 	end
+	if not held then self.condOk[step] = true end
 	if (step == candidate or (self.current and self.current.steps[self.stepIndex] == step))
 		and self:IsStepUnavailable(step)
 		-- A quest whose pre-quest is missing gets the "missing quest" card instead of a silent skip.
@@ -558,6 +599,7 @@ local COND_TEXT = {
 	aura = function(e) return e.reverse and "aura is missing" or "aura is active" end,
 	zoneskip = function() return "zone does not fit" end,
 	subzoneskip = function() return "area does not fit" end,
+	fbnear = function() return "not needed yet" end,
 }
 
 local function DoneSource(self, step, e)
@@ -607,28 +649,6 @@ function FR:FinishReason(step)
 	return #parts > 0 and table.concat(parts, "; ") or "done"
 end
 
--- Area lines (".zone" / ".subzone") are read from where you stand, so they went back to open when
--- you left the area. Once reached they are saved as a mark like a travel point: they stay ticked.
--- Only the steps on screen are looked at, so an area further down the guide does not tick early,
--- and a line you unticked by hand stays unticked.
-local function LatchAreas(self)
-	for _, step in ipairs(self:GetActiveSteps()) do
-		for _, e in ipairs(step.elements) do
-			if (e.kind == "zone" or e.kind == "subzone") and not e.cond
-				and not self:IsMarked(step, e) and not self:IsUnticked(step, e) then
-				local here
-				if e.kind == "zone" then
-					here = InZone(e.mapID)
-				else
-					local name = AreaName(e.area)
-					here = name ~= nil and FR.SafeText(GetSubZoneText) == name
-				end
-				if here then self:SetMarked(step, e, true) end
-			end
-		end
-	end
-end
-
 -- A step that is passed without having been on screen: how to record it and whether the player
 -- should be told. Travel and cooldown conditions are routine (recorded quietly); a step passed
 -- because of the quest log or because the game says it is done is something you may have missed.
@@ -662,7 +682,45 @@ end
 
 function FR:IsStepVisible() return true end
 
-local HOLD = 0.7   -- seconds a finished step stays so the tick can be seen
+-- The generated hearthstone / flight fallback steps (Parser.lua, "fbnear" condition) stand in for a
+-- "Hearth to ..." / "Fly to ..." step. They only matter when that step is about to be done, so text and
+-- arrow show only then: the stand-in is the step you are on or the next one (with a #completewith, the
+-- step it completes with counts).
+--   hs: the fallback comes before the stand-in: shown while you are on the step before its target or on it.
+--   fp: the fallback comes after the stand-in: shown from the stand-in until two steps after its target.
+local standCache = setmetatable({}, { __mode = "k" })   -- [g.steps] = { [stepKey] = index }
+local function StandIndex(g, key)
+	local map = standCache[g.steps]
+	if not map then
+		map = {}
+		for i, s in ipairs(g.steps) do
+			if not s.generated then
+				local k = FR.StepKey(s)
+				if not map[k] then map[k] = i end
+			end
+		end
+		standCache[g.steps] = map
+	end
+	return map[key]
+end
+
+function FR.FallbackNear(e)
+	local g = FR.current
+	if not (g and g.steps and e.standKey) then return true end
+	local r = StandIndex(g, e.standKey)
+	if not r then return true end
+	local cur = FR.stepIndex or 1
+	local t = TargetIndex(g, r) or r
+	if e.standKind == "fp" then return cur >= r and cur <= t + 2 end
+	return cur >= t - 1 and cur <= t
+end
+
+-- Seconds a finished step stays so the tick can be seen (setting "Step advance delay").
+local function Hold()
+	local h = tonumber(FR:Get("stepHold"))
+	if not h or h < 0.1 then return 0.7 end
+	return h
+end
 
 -- A side step with "#requires X" waits until step X is done: it is not shown
 -- while X is the current step, or a side step that is not finished yet (or
@@ -713,9 +771,10 @@ function FR:GetActiveSteps()
 				elseif side.seen[s] and self:IsStepDone(s) and not self:IsStepSkipped(s) then
 					local u = side.untilT[s]
 					if not u then
-						u = now + HOLD
+						local hold = Hold()
+						u = now + hold
 						side.untilT[s] = u
-						C_Timer.After(HOLD + 0.05, function() FR:UpdateUI() end)
+						C_Timer.After(hold + 0.05, function() FR:UpdateUI() end)
 					end
 					if now < u then
 						list[#list + 1] = s
@@ -731,6 +790,49 @@ function FR:GetActiveSteps()
 	local s = g.steps[cur]
 	if s then list[#list + 1] = s end
 	return list
+end
+
+-- Area lines (".zone" / ".subzone") are read from where you stand, so they went back to open when
+-- you left the area; arrival lines ("Enter Thunder Bluff", "Travel up the mountain") only count once
+-- they are marked. Everything that is reached is saved as a mark the moment it is seen, so it stays
+-- ticked: in the current step and in the side steps that are still open above it - also one that
+-- finished in this very moment or before a /reload, which GetActiveSteps no longer lists. An arrival
+-- line counts when you stand in its radius even if the arrow points somewhere else. An area further
+-- down the guide does not tick early, and a line you unticked by hand stays unticked.
+local LATCH_BACK = 80   -- how many steps back side steps are looked at
+
+local function LatchAreas(self)
+	local g = self.current
+	if not (g and g.steps) then return end
+	local cur = self.stepIndex or 1
+	local list = {}
+	for j = math.max(1, cur - LATCH_BACK), cur - 1 do
+		local s = g.steps[j]
+		if s and IsSideStep(s) and not CompletewithReached(self, g, j, cur) then list[#list + 1] = s end
+	end
+	if g.steps[cur] then list[#list + 1] = g.steps[cur] end
+	local ghost = UnitIsGhost and UnitIsGhost("player")
+	for _, step in ipairs(list) do
+		for _, e in ipairs(step.elements) do
+			if not e.cond and not self:IsMarked(step, e) and not self:IsUnticked(step, e) then
+				if e.kind == "zone" or e.kind == "subzone" then
+					local here
+					if e.kind == "zone" then
+						here = InZone(e.mapID)
+					else
+						local name = AreaName(e.area)
+						here = name ~= nil and FR.SafeText(GetSubZoneText) == name
+					end
+					if here then self:SetMarked(step, e, true) end
+				elseif e.kind == "goto" and e.arrive and e.wp and e.wp.radius and not ghost and self:Get("autoArrive") then
+					if self:ResolveWaypoint(e.wp) then
+						local dist = self:GetWaypointVector({ wx = e.wp.north, wy = e.wp.west, cont = e.wp.instance })
+						if dist and dist <= e.wp.radius then self:OnArrive(step, e) end
+					end
+				end
+			end
+		end
+	end
 end
 
 -- Navigation -----------------------------------------------------------------------------
@@ -863,6 +965,13 @@ function FR:MoveTo(i)
 	self.peek = nil   -- moving by hand ends a step done ahead of time (Adapt.lua)
 	-- Going to a step you skipped takes it back: it is a step to do again.
 	self:SetManuallySkipped(g.steps[i], false)
+	-- A step the guide passed by itself (a condition, a quest the giver did not offer, ...) shows open again,
+	-- with its lines unticked, so you can see what was passed. Ticking everything sends the guide on.
+	local old, target = g.steps[self.stepIndex], g.steps[i]
+	if old and old ~= target then self.revisit[old] = nil end
+	if not (target.empty or target.blank) and not IsSideStep(target) and self:IsStepSkipped(target) then
+		self.revisit[target] = true
+	end
 	-- Moving forward by hand past steps that are not finished: they are noted as left open.
 	if i > self.stepIndex and self.RecordStep and not self.replaying then
 		local n = 0
@@ -1069,13 +1178,25 @@ end
 
 local REPLAY_MAX = 14   -- finished steps shown one by one on the way back
 
+-- Does the step still have a line to do (not counting travel points)? Looked at while it is passed by the
+-- guide, so a step that only shows text is not worth stopping for.
+local function HasOpenWork(self, step)
+	for _, e in ipairs(step.elements) do
+		if e.kind ~= "goto" then
+			local done, completable = self:ElementState(step, e)
+			if completable and not done then return true end
+		end
+	end
+	return false
+end
+
 -- How long a replayed step stays: its ticks pop one after the other.
 local function ReplayHold(step)
 	local n = 0
 	for _, e in ipairs(step.elements) do
 		if not e.hidden and select(2, FR:ElementState(step, e)) then n = n + 1 end
 	end
-	return math.min(0.9, 0.3 + 0.07 * n)
+	return math.min(0.9, 0.3 + 0.07 * n) * (Hold() / 0.7)
 end
 
 -- Leaves the finished current step. After going back, the guide runs forward
@@ -1092,7 +1213,7 @@ local function Advance(self)
 			local _, minor = PassKind(self, leaving)
 			self:RecordStep(leaving, "skipped", nil, minor)
 			local u = self.unavail[leaving]
-			if u and not self:IsManuallySkipped(leaving) and FR.StepSummary then
+			if u and not self:IsManuallySkipped(leaving) and FR.StepSummary and self:Get("autoPassNotice") then
 				local what = FR.StepSummary(leaving)
 				local who = (u.npc and u.npc ~= "") and u.npc or FR.L["the quest giver"]
 				self:Print(string.format(FR.L["Skipped: %s - %s does not offer it."], what, who))
@@ -1102,6 +1223,7 @@ local function Advance(self)
 			self.passNotice = nil
 		end
 	end
+	if leaving then self.revisit[leaving] = nil end
 	-- A step done ahead of time is over: back to the step it was taken from (Adapt.lua).
 	if self.peek and LeavePeek(self) then
 		self:SaveState()
@@ -1112,8 +1234,21 @@ local function Advance(self)
 		local i = self.stepIndex + 1
 		while i < back do
 			local s = g.steps[i]
-			-- Side steps, skipped steps and steps you never finished are passed.
-			if not IsSideStep(s) and not self:IsStepSkipped(s) and self:IsStepDone(s) then break end
+			-- Side steps, skipped steps and steps you never finished are passed. A finished step stops the
+			-- run for a moment (its ticks show). A step the guide passed by itself with real work in it
+			-- (a quest condition, a quest the giver did not offer) stops it too, open and unticked,
+			-- until it is ticked or skipped by hand.
+			if not IsSideStep(s) then
+				if not self:IsStepSkipped(s) then
+					if self:IsStepDone(s) then break end
+				elseif not (s.empty or s.blank) and not self:IsManuallySkipped(s) then
+					local _, _, notable = PassKind(self, s)
+					if notable and HasOpenWork(self, s) then
+						self.revisit[s] = true
+						break
+					end
+				end
+			end
 			i = i + 1
 		end
 		self.replayCount = (self.replayCount or 0) + 1
@@ -1159,7 +1294,7 @@ function FR:Refresh()
 					self.doneSeen = self.doneSeen or {}
 					local t = self.doneSeen[step]
 					if not t then
-						local hold = self.replaying and ReplayHold(step) or HOLD
+						local hold = self.replaying and ReplayHold(step) or Hold()
 						self.doneSeen[step] = GetTime() + hold
 						self:UpdateUI()
 						C_Timer.After(hold + 0.05, function() FR:Refresh() end)
@@ -1282,9 +1417,10 @@ function FR:ToggleGoal(e, step)
 	-- Show the tick (with its little animation) first, move on afterwards.
 	self.doneSeen = self.doneSeen or {}
 	local finished = self:IsStepDone(step) and not self:IsStepSkipped(step)
-	self.doneSeen[step] = finished and (GetTime() + HOLD) or nil
+	local hold = Hold()
+	self.doneSeen[step] = finished and (GetTime() + hold) or nil
 	self:UpdateUI()
-	C_Timer.After(HOLD + 0.05, function() FR:Refresh() end)
+	C_Timer.After(hold + 0.05, function() FR:Refresh() end)
 end
 
 -- Guide choice ---------------------------------------------------------------------------

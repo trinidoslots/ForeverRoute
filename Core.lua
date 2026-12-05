@@ -693,7 +693,10 @@ FR.defaults = {
 	hardcoreMode = "auto", -- "auto" (the server decides), "on" or "off": which "#hardcore"/"#softcore" steps show
 	enableTracker = true,         -- record the experience and time of each level (Tracker.lua)
 	showLevelETA = true,          -- the guide window's footer shows the pace and the time to the next level
-	autoPassNotice = true,        -- say when the guide passes steps that were already done (History.lua)
+	autoPassNotice = true,        -- show when steps are skipped: the blue "passed" box and the "Skipped: ..." chat line (History.lua, Engine.lua)
+	talentAdvisor = true,         -- say where the next talent point goes: a line in the guide window and level badges on the talent window (Talents.lua)
+	talentAhead = 5,              -- picks shown after the next one on the talent window (0 = only the next pick)
+	stepHold = 0.7,             -- seconds a finished step stays on screen with its ticks before the guide moves on (Engine.lua)
 	versionChannel = true,        -- join the hidden channel FRVersion to hear about newer versions (VersionCheck.lua)
 	skipUnavailable = true,       -- pass "accept" steps whose quests the quest giver did not offer when you talked to them (Engine.lua, QuestAuto.lua)
 	hearthFallback = true,         -- a hearthstone step that does not fit (bound elsewhere, cooldown) gets a travel step to the same place (Hearth.lua)

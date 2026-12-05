@@ -640,12 +640,14 @@ general:Check("hearthFallback", "Travel step when the hearthstone does not fit",
 	"A \"Hearth to ...\" step is hidden while your hearthstone is bound somewhere else or cooling down, and a step that sends you there by flight path or on foot is shown instead. /fr bind shows how the guide reads your hearthstone.")
 general:Check("flightFallback", "Travel step when a flight path is missing",
 	"A \"Fly to ...\" step is hidden while you have not learned the flight path of that place, and a step that sends you to its flight master on foot is shown instead. /fr fp shows how the guide reads your flight paths.")
-general:Check("autoPassNotice", "Tell me when steps are passed",
-	"When the guide passes steps that were already done in the game (or that need a quest you do not have), a note above the steps says so. Click it to go back to the first of them. Right-click menu > History lists them all.")
+general:Check("autoPassNotice", "Show when steps are skipped",
+	"When the guide passes steps (already done in the game, or a quest the quest giver does not offer), a note above the steps and a line in the chat say so. Click the note to go back to the first of them. Switched off, nothing is shown, but Right-click menu > History still lists them all.")
 general:Check("versionChannel", "Check for new versions",
 	"Joins a hidden chat channel where ForeverRoute users share their version number (nothing else), so you hear when a newer version is out. Guild and group members are always checked.")
 general:Slider("arriveRadius", "Arrival radius", 3, 40, 1, "%d yd",
 	"How close you have to get to a spot for a travel step to count as reached.")
+general:Slider("stepHold", "Step advance delay", 0.2, 2.0, 0.1, "%.1f s",
+	"How long a finished step stays on screen with its ticks before the guide moves on. Lower is faster. Also sets the speed of the run forward after going back.")
 general:Choice("hardcoreMode", "Hardcore mode",
 	"Shows the deathless variant of the steps that differ between hardcore and softcore. Automatic follows the server.",
 	{ { "auto", "Automatic" }, { "on", "On" }, { "off", "Off" } })
@@ -862,6 +864,11 @@ tipsPage:Check("drowningSound", "Play a sound", "Plays a warning sound when your
 tipsPage:Check("drowningFlash", "Flash the screen red", "Flashes the screen red while you are drowning.")
 tipsPage:Slider("drowningThreshold", "Warn below", 0.1, 0.6, 0.05, "%.2f",
 	"The warning starts when the breath bar is below this part of the maximum.")
+tipsPage:Header("Talents")
+tipsPage:Check("talentAdvisor", "Talent advisor",
+	"Shows where the next talent point goes: a line in the guide window while you have a point to spend, and the levels of the next picks on the talent window. Choose the build with the ForeverRoute button beside the talent window. Nothing is learned for you.")
+tipsPage:Slider("talentAhead", "Future picks shown on the talent window", 0, 10, 1, "%d",
+	"How many picks after the next one show their level on the talent window. 0 shows only the next pick.")
 
 -- Group & Report: the leveling report and (PartySteps.lua) the party steps.
 local groupPage = NewPage("Group & Report")

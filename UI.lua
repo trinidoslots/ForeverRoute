@@ -27,6 +27,9 @@ local C = {
 	dim  = { 0.55, 0.58, 0.65 },
 	tip  = { 0.85, 0.80, 0.60 },
 	edge = { 1, 1, 1, 0.08 },
+	-- The purple of RestedXP's map numbers: the step numbers on the maps (MapPins.lua) and the level badges
+	-- on the talent window (TalentsUI.lua).
+	pin  = { 206 / 210, 123 / 210, 1 },
 }
 FR.colors = C
 
@@ -59,6 +62,42 @@ function FR.FontFile(bold, key)
 	if FR.ClientLanguage and FR.ClientLanguage() == "zhCN" and STANDARD_TEXT_FONT then return STANDARD_TEXT_FONT end
 	local f = FR.FONTS[key or FR:Get("font")] or FR.FONTS.opensans
 	return bold and f[2] or f[1]
+end
+
+-- Step numbers ------------------------------------------------------------------------
+-- The outlined number without a background in the purple of RestedXP's map numbers: on the world map and the
+-- minimap (MapPins.lua) and as the level badges on the talent window (TalentsUI.lua), so the two always match.
+-- The current step (or the next talent pick) is larger and fully opaque, later ones are smaller and fade a little.
+
+local FONT_FALLBACK = "Fonts\\ARIALN.TTF"
+
+-- The minimap scrolls smoothly and the pins library moves our frames to fractional offsets every frame. A
+-- FontString snaps its glyphs to whole screen pixels by default, so the number would jump while everything around
+-- it (the map, Questie's marks, EllesmereUI's unsnapped textures) glides. Questie turns snapping off on its
+-- textures for the same reason. The flag belongs to the object; it is set again after every style change.
+local snapSupported = nil
+function FR.UnsnapText(fs)
+	if snapSupported == false then return end
+	if not (fs.SetSnapToPixelGrid and fs.SetTexelSnappingBias) then snapSupported = false return end
+	pcall(fs.SetSnapToPixelGrid, fs, false)
+	pcall(fs.SetTexelSnappingBias, fs, 0)
+	snapSupported = true
+end
+function FR.StepNumberSnapState() return snapSupported end
+
+-- Opacity of a step number: 1 for the current one, 0.9 less 0.06 per place after it, at least 0.6.
+function FR.StepNumberAlpha(current, order)
+	return current and 1 or math.max(0.6, 0.9 - ((order or 1) - 1) * 0.06)
+end
+
+-- Font, size and colour of a step number (`small`: the minimap size). Returns the opacity the caller puts on its frame.
+function FR.StyleStepNumber(fs, current, order, small)
+	local size = current and (small and 10 or 14) or (small and 8 or 11)
+	local file = FR.FontFile and FR.FontFile(true) or FONT_FALLBACK
+	if fs:SetFont(file, size, "OUTLINE") == false then fs:SetFont(FONT_FALLBACK, size, "OUTLINE") end
+	fs:SetTextColor(C.pin[1], C.pin[2], C.pin[3])
+	FR.UnsnapText(fs)
+	return FR.StepNumberAlpha(current, order)
 end
 
 -- Pixel-perfect drawing ------------------------------------------------------------
@@ -739,14 +778,22 @@ local function GetBox()
 		-- Only the "steps were passed" notice reacts to the mouse (b.notice is set for it alone).
 		b:SetScript("OnMouseUp", function(self, button)
 			if self.notice then FR:PassNoticeClick(self.notice, button) end
+			-- The talent line (TalentsUI.lua) opens the talent window.
+			if self.talentLine and button == "LeftButton" and FR.TalentsUI then FR.TalentsUI.OpenWindow() end
 		end)
 		b:SetScript("OnEnter", function(self)
 			if self.notice then FR:PassNoticeTooltip(self, self.notice) end
+			if self.talentLine then
+				GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+				GameTooltip:AddLine(FR.L["Click: open the talent window"], 1, 1, 1)
+				GameTooltip:Show()
+			end
 		end)
 		b:SetScript("OnLeave", function() GameTooltip:Hide() end)
 		boxes[boxUsed] = b
 	end
 	b.notice = nil
+	b.talentLine = nil
 	b:EnableMouse(false)
 	if b.promptBtns then for _, btn in ipairs(b.promptBtns) do btn:Hide() end end
 	if not b:IsShown() then
@@ -1261,6 +1308,15 @@ function FR:UpdateUI()
 			end
 		end
 
+		-- A talent point to spend and where it goes (Talents.lua), right above the current step. Click: the talent window.
+		local talentLine = self.Talents and self.Talents.GuideLine and self.Talents.GuideLine()
+		if talentLine then
+			local tbox = MessageBox(talentLine)
+			tbox.talentLine = true
+			tbox:EnableMouse(true)
+			table.insert(shown, math.min(2, #shown + 1), tbox)
+		end
+
 		-- Steps the guide passed on its own (already done in the game): said above the steps, with a way back.
 		local notice = self.ActivePassNotice and self:ActivePassNotice()
 		if notice then shown[#shown + 1] = NoticeBox(notice) end
@@ -1395,6 +1451,7 @@ function FR:ApplySettings(key)
 	if key == nil or key == "showArrow" or key == "arrowScale" then self:UpdateArrowVisibility() end
 	if key == nil or key == "mapPins" or key == "minimapPins" then self.pinsDirty = true end
 	if key == nil or key == "showMinimap" then if self.UpdateMinimapButton then self:UpdateMinimapButton() end end
+	if (key == "talentAdvisor" or key == "talentAhead") and self.Talents then self.Talents.Changed() end
 	if key == "autoAdvance" or key == "autoArrive" then self:Refresh() return end
 	self:UpdateUI()
 end

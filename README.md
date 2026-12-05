@@ -10,6 +10,7 @@ A step-by-step leveling guide addon for **WoW Forever**. It shows the next step 
 - Hearthstone-aware steps: a "Hearth to ..." step is hidden while your hearthstone is bound elsewhere or cooling down, and a travel step to the same place (flight path or on foot) is shown instead. `/fr bind` shows how the guide reads your hearthstone
 - `/fr quests` lists quests in your log that the rest of the guide no longer mentions
 - Attunements & Keys (guide menu): the quickest way to get attuned to Onyxia, Molten Core, Blackwing Lair and Naxxramas, and to get the Upper Blackrock Spire, Blackrock Depths, Dire Maul and Scholomance keys
+- Talent advisor: pick a leveling or dungeon build for your class with the ForeverRoute button beside the talent window (separately for the Primary and Secondary talents). A line in the guide window says where your next point goes, and the talent window shows the levels of the next picks, with a glow on the next one. Nothing is learned for you. `/fr talents` shows what the advisor sees
 - Waypoint arrow, world map pins and minimap pins
 - Name plate icons for the enemies and NPCs the current step needs
 - Optional quest automation (accept, turn in, gossip) and an inventory/junk manager
@@ -28,6 +29,10 @@ An addon cannot look up the newest version on the internet, so ForeverRoute user
 ## Checking the guides (for the author)
 
 `node tools/Audit-Guides.js` reads every bundled guide the way the addon does (class / race / faction tags, `#include` ranges, `#next` routes) and reports mismatches: hearthstone steps with no way to reach their place, `#completewith` labels that do not exist, quests accepted but never turned in, flight paths a `.fly` step needs but the route never learns, unknown commands and directives, and (with `--langs`) translations that fell out of step. `--emit-flight-places` regenerates `FlightPlaces.lua` (where the guides teach each flight path) and `--emit-hearth-areas` regenerates `HearthAreas.lua`. Reviewed findings go into `tools/audit-allow.json`. The guide files themselves stay as RestedXP wrote them; fixes for their quirks live in the engine (`Parser.lua`, `Hearth.lua`).
+
+## Talent builds (for the author)
+
+`node tools/Update-TalentPaths.js` reads the talent trees and the leveling / dungeon paths of every class and writes `TalentData.lua` (builds are stored by the game's talent node ids, so they do not depend on the client's language). `node tools/Audit-Talents.js --table` checks every build against its tree and the level rule; `--game-data` and `--saved` compare the trees with the game's own (`/fr talents dumptree` saves them). `npm install --prefix tools` once, then `node tools/Test-Talents.js` runs the tests of the advisor's decision functions and a syntax check of the addon's Lua files.
 
 ## Releasing (for the author)
 

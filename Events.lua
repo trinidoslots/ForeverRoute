@@ -257,6 +257,10 @@ local HELP = {
 	{ "/fr quests", "quests in your log that the rest of the guide no longer mentions" },
 	{ "/fr missed [clear]", "list the quests you skipped from the missing-quest card, or forget them" },
 	{ "/fr adapt [reset]", "what the route suggestions (skip a trip ...) see right now, or forget the suggestions you turned off" },
+	{ "/fr quest <id>", "what Questie, the NPC dialogs and our own list say about one quest (for bug reports)" },
+	{ "/fr talents", "your talent build, the next picks with their levels, unspent points and picks outside the build (for bug reports)" },
+	{ "/fr talents choose", "open the talent window with the build choice" },
+	{ "/fr talents dumptree", "save this class's talent tree to the saved variables (for tools/Audit-Talents.js)" },
 	{ "/fr version", "your version and the newest one other ForeverRoute users run" },
 	{ "/fr update", "how to get a newer version onto this PC" },
 }
@@ -349,6 +353,17 @@ SlashCmdList.FOREVERROUTE = function(msg)
 		FR:PrintOrphans()
 	elseif cmd == "missed" or cmd == "skipped" then
 		FR:PrintMissed((msg or ""):lower():match("^%S+%s+(%S+)") == "clear")
+	elseif cmd == "quest" then
+		FR:PrintQuestInfo((msg or ""):match("^%S+%s+(%d+)"))
+	elseif cmd == "talents" or cmd == "talent" then
+		local arg = (msg or ""):lower():match("^%S+%s+(%S+)")
+		if arg == "choose" then
+			if FR.TalentsUI then FR.TalentsUI.Choose() end
+		elseif arg == "dumptree" then
+			FR:DumpTalentTree()
+		else
+			FR:PrintTalents()
+		end
 	elseif cmd == "adapt" then
 		FR:PrintAdapt((msg or ""):lower():match("^%S+%s+(%S+)") == "reset")
 	elseif cmd == "version" or cmd == "ver" then

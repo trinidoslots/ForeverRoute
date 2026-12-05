@@ -75,6 +75,33 @@ end
 -- FR.notOffered[qid] = { npc = id, name = NPC name } lives for this session only. Nothing is noted
 -- when the NPC is not the giver of the quest, or when the list cannot be read with certainty.
 FR.notOffered = FR.notOffered or {}
+-- FR.offeredSeen[qid] = true: some NPC's dialog offered the quest this session. That is proof the quest can
+-- be accepted, so FR.QuestAvailable (Conditions.lua) believes it over Questie.
+FR.offeredSeen = FR.offeredSeen or {}
+
+-- Quest actions (accept, hand in) are spaced ACTION_GAP seconds apart, so the game and the guide have
+-- settled between a turn-in and the accept that follows it. The action only runs if the same dialog
+-- is still open and Shift is not held by then.
+local ACTION_GAP = 0.5
+local lastAction = 0
+local dialogToken = 0   -- changes with every dialog event: an action waiting for an older dialog is dropped
+
+local function Spaced(fn)
+	local now = GetTime()
+	local at = math.max(now, lastAction + ACTION_GAP)
+	lastAction = at
+	if at <= now then
+		fn()
+		return
+	end
+	local mine = dialogToken
+	C_Timer.After(at - now, function()
+		if mine ~= dialogToken or not FR.dialogOpen then return end
+		if IsShiftKeyDown and IsShiftKeyDown() then return end
+		local ok, err = pcall(fn)
+		if not ok and FR.debug then FR:Print(tostring(err)) end
+	end)
+end
 
 -- Is the NPC whose dialog is open the giver of the quest line `qid` of this step?
 local function IsGiver(step, qid, npc, name)
@@ -99,6 +126,9 @@ end
 
 -- `offers` = the quests the open dialog offers: a list of { id = questID or nil, title = text or nil }.
 local function RecordOffers(offers)
+	for _, o in ipairs(offers) do
+		if o.id and o.id > 0 then FR.offeredSeen[o.id] = true end
+	end
 	if not (ForeverRouteDB and FR:Get("skipUnavailable")) then return end
 	local npc, name = NpcId(), FR.SafeText(UnitName, "npc")
 	local changed = false
@@ -215,7 +245,8 @@ function handlers.GOSSIP_SHOW()
 	if Enabled("autoTurnin") and G.GetActiveQuests then
 		for _, q in ipairs(G.GetActiveQuests() or {}) do
 			if q.isComplete and Match(q.questID, q.title, turnin) then
-				G.SelectActiveQuest(q.questID)
+				local id = q.questID
+				Spaced(function() G.SelectActiveQuest(id) end)
 				return
 			end
 		end
@@ -223,7 +254,8 @@ function handlers.GOSSIP_SHOW()
 	if Enabled("autoAccept") and G.GetAvailableQuests then
 		for _, q in ipairs(G.GetAvailableQuests() or {}) do
 			if Match(q.questID, q.title, accept) then
-				G.SelectAvailableQuest(q.questID)
+				local id = q.questID
+				Spaced(function() G.SelectAvailableQuest(id) end)
 				return
 			end
 		end
@@ -248,7 +280,7 @@ function handlers.QUEST_GREETING()
 			local title, done = GetActiveTitle(i)
 			local id = GetActiveQuestID and GetActiveQuestID(i)
 			if done ~= false and Match(id, title, turnin) then
-				SelectActiveQuest(i)
+				Spaced(function() SelectActiveQuest(i) end)
 				return
 			end
 		end
@@ -258,7 +290,7 @@ function handlers.QUEST_GREETING()
 			local title = GetAvailableTitle(i)
 			local id = GetAvailableQuestID and GetAvailableQuestID(i)
 			if Match(id, title, accept) then
-				SelectAvailableQuest(i)
+				Spaced(function() SelectAvailableQuest(i) end)
 				return
 			end
 		end
@@ -266,29 +298,38 @@ function handlers.QUEST_GREETING()
 end
 
 -- Availability may have changed: what the NPCs did not offer before is asked again.
-function handlers.QUEST_TURNED_IN() wipe(FR.notOffered) end
-function handlers.PLAYER_LEVEL_UP() wipe(FR.notOffered) end
+function handlers.QUEST_TURNED_IN() wipe(FR.notOffered) wipe(FR.offeredSeen) end
+function handlers.PLAYER_LEVEL_UP() wipe(FR.notOffered) wipe(FR.offeredSeen) end
+
+-- Only here so the events are registered: the dispatcher below notes them for the quest-condition hold.
+function handlers.QUEST_ACCEPTED() end
+function handlers.QUEST_FINISHED() end
 
 function handlers.QUEST_DETAIL()
-	-- A quest that is shown is offered: it is not "not offered" any more.
+	-- A quest that is shown is offered: it is not "not offered" any more, and it can be accepted.
 	local shown = CurrentQuestID()
-	if shown then FR.notOffered[shown] = nil end
+	if shown then
+		FR.notOffered[shown] = nil
+		FR.offeredSeen[shown] = true
+	end
 	if not Enabled("autoAccept") then return end
 	local id = CurrentQuestID()
 	local accept = Wanted()
 	if not (id and accept[id]) then return end
-	if QuestGetAutoAccept and QuestGetAutoAccept() then
-		if AcknowledgeAutoAcceptQuest then AcknowledgeAutoAcceptQuest() end
-	else
-		AcceptQuest()
-	end
+	Spaced(function()
+		if QuestGetAutoAccept and QuestGetAutoAccept() then
+			if AcknowledgeAutoAcceptQuest then AcknowledgeAutoAcceptQuest() end
+		else
+			AcceptQuest()
+		end
+	end)
 end
 
 function handlers.QUEST_PROGRESS()
 	if not Enabled("autoTurnin") then return end
 	local id = CurrentQuestID()
 	local _, turnin = Wanted()
-	if id and turnin[id] and IsQuestCompletable and IsQuestCompletable() then CompleteQuest() end
+	if id and turnin[id] and IsQuestCompletable and IsQuestCompletable() then Spaced(CompleteQuest) end
 end
 
 function handlers.QUEST_COMPLETE()
@@ -297,12 +338,30 @@ function handlers.QUEST_COMPLETE()
 	local _, turnin = Wanted()
 	if not (id and turnin[id]) then return end
 	local choices = GetNumQuestChoices and GetNumQuestChoices() or 0
-	if choices <= 1 then GetQuestReward(choices) end
+	if choices <= 1 then Spaced(function() GetQuestReward(choices) end) end
 end
+
+-- Quest events: a dialog is open from its first event until it closes, and every quest event renews the
+-- short hold on quest conditions (Engine.lua, FR:NoteQuestEvent), so a step is not passed in the middle of
+-- its own turn-in / accept chain.
+local OPENS = { GOSSIP_SHOW = true, QUEST_GREETING = true, QUEST_DETAIL = true, QUEST_PROGRESS = true, QUEST_COMPLETE = true }
+local CLOSES = { GOSSIP_CLOSED = true, QUEST_FINISHED = true }
+local NOTES = { QUEST_ACCEPTED = true, QUEST_TURNED_IN = true }
 
 local ev = CreateFrame("Frame")
 for event in pairs(handlers) do pcall(ev.RegisterEvent, ev, event) end
 ev:SetScript("OnEvent", function(_, event)
+	if OPENS[event] then
+		dialogToken = dialogToken + 1
+		FR.dialogOpen = true
+		FR:NoteQuestEvent()
+	elseif CLOSES[event] then
+		dialogToken = dialogToken + 1
+		FR.dialogOpen = false
+		FR:NoteQuestEvent()
+	elseif NOTES[event] then
+		FR:NoteQuestEvent()
+	end
 	if not FR.current then return end
 	-- The quest log may be a moment behind; read it fresh.
 	if FR.InvalidateQuestLog then FR:InvalidateQuestLog() end

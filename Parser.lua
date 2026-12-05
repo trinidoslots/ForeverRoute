@@ -967,7 +967,26 @@ function FR.AddHearthFallbacks(flat)
 			local dest = (area or place) and not (bind and not bind.reverse) and NextPlace(flat, i)
 			if dest and not OwnWayThere(flat, i) then
 				local name = (area and FR.AreaName and FR.AreaName(area)) or place or "?"
-				local g = { elements = {}, generated = "hsfallback" }
+				-- The fallback goes with the hearthstone step: a side step ("#completewith") stays a side step, so
+				-- it does not block the guide. "#completewith next" would mean the hearthstone step itself here,
+				-- so the real next step gets a label to point at (like the flight fallback below).
+				local cw = s.completewith
+				if cw == true or cw == "next" then
+					local nextStep = flat[i + 1]
+					if nextStep then
+						if type(nextStep.label) ~= "string" then
+							local c = {}
+							for k, v in pairs(nextStep) do c[k] = v end
+							c.label = "__hs" .. i
+							flat[i + 1], nextStep = c, c
+						end
+						cw = nextStep.label
+					else
+						cw = nil
+					end
+				end
+				local g = { elements = {}, generated = "hsfallback", completewith = cw, sticky = s.sticky, requires = s.requires,
+					level = s.level }
 				local function add(e) e.idx = #g.elements + 1; g.elements[e.idx] = e end
 				-- the step's own conditions apply to the travel step as well (copies: the originals are shared)
 				for _, e in ipairs(other) do
@@ -976,6 +995,8 @@ function FR.AddHearthFallbacks(flat)
 					add(copy)
 				end
 				add({ cond = "hsfallback", area = area, place = place, textOnly = true, hidden = true, generated = true })
+				-- only shown once the hearthstone step is the one you are on or the next (Engine.lua, FR.FallbackNear)
+				add({ cond = "fbnear", standKey = FR.StepKey(s), standKind = "hs", textOnly = true, hidden = true, generated = true })
 				add({ cond = "zoneskip", ids = { dest.mapID }, reverse = false, textOnly = true, hidden = true, generated = true })
 				add({ text = FR.FormatText(string.format(FR.L["Your hearthstone cannot take you to %s now (set elsewhere or cooling down). Travel there by flight path or on foot."], name)),
 					textOnly = true })
@@ -1058,6 +1079,8 @@ function FR.AddFlightFallbacks(flat)
 					end
 				end
 				add({ cond = "fpmissing", dest = fly.dest, textOnly = true, hidden = true, generated = true })
+				-- only shown once the fly step has been reached (Engine.lua, FR.FallbackNear)
+				add({ cond = "fbnear", standKey = FR.StepKey(s), standKind = "fp", textOnly = true, hidden = true, generated = true })
 				add({ cond = "zoneskip", ids = { gt.wp.mapID }, reverse = false, textOnly = true, hidden = true, generated = true })
 				local npc = place[4] ~= "" and place[4] or nil
 				local msg = npc

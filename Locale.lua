@@ -54,7 +54,7 @@ local DE = {
 	["%s XP/h | %s to %d"] = "%s EP/h | %s bis %d",
 	["%s experience per hour, about %s to level %d"] = "%s Erfahrung pro Stunde, etwa %s bis Stufe %d",
 	["the steps you finished, that were passed on their own or skipped, and why"] = "die Schritte, die ihr erledigt, die automatisch übergangen oder übersprungen wurden, und warum",
-	["Tell me when steps are passed"] = "Bescheid sagen, wenn Schritte übergangen werden",
+	["Show when steps are skipped"] = "Anzeigen, wenn Schritte übersprungen werden",
 	["Check for new versions"] = "Auf neue Versionen prüfen",
 	["Joins a hidden chat channel where ForeverRoute users share their version number (nothing else), so you hear when a newer version is out. Guild and group members are always checked."] = "Tritt einem versteckten Chatkanal bei, in dem ForeverRoute-Nutzer ihre Versionsnummer austauschen (sonst nichts), damit du erfährst, wenn eine neuere Version erschienen ist. Gilden- und Gruppenmitglieder werden immer geprüft.",
 	["Show the pace and time to level"] = "Tempo und Zeit bis zur nächsten Stufe zeigen",
@@ -486,8 +486,13 @@ local DE = {
 	["list the quests you skipped from the missing-quest card, or forget them"] = "die über die Karte für fehlende Quests übersprungenen Quests auflisten oder vergessen",
 	["Skipped: %s - %s does not offer it."] = "Übersprungen: %s – %s bietet sie nicht an.",
 	["the quest giver"] = "der Questgeber",
-	["When the guide passes steps that were already done in the game (or that need a quest you do not have), a note above the steps says so. Click it to go back to the first of them. Right-click menu > History lists them all."] =
-		"Übergeht der Guide Schritte, die im Spiel schon erledigt waren (oder eine Quest brauchen, die du nicht hast), weist ein Hinweis über den Schritten darauf hin. Ein Klick darauf führt zum ersten davon zurück. Rechtsklick-Menü > Verlauf listet alle auf.",
+	["When the guide passes steps (already done in the game, or a quest the quest giver does not offer), a note above the steps and a line in the chat say so. Click the note to go back to the first of them. Switched off, nothing is shown, but Right-click menu > History still lists them all."] =
+		"Übergeht der Guide Schritte (im Spiel schon erledigt, oder eine Quest, die der Questgeber nicht anbietet), weisen ein Hinweis über den Schritten und eine Zeile im Chat darauf hin. Ein Klick auf den Hinweis führt zum ersten davon zurück. Ausgeschaltet wird nichts angezeigt, aber Rechtsklick-Menü > Verlauf listet sie weiterhin alle auf.",
+	["Step advance delay"] = "Verzögerung beim Weiterschalten",
+	["How long a finished step stays on screen with its ticks before the guide moves on. Lower is faster. Also sets the speed of the run forward after going back."] =
+		"Wie lange ein erledigter Schritt mit seinen Haken sichtbar bleibt, bevor der Guide weiterschaltet. Niedriger ist schneller. Bestimmt auch das Tempo des Vorlaufs nach einem Zurückgehen.",
+	["what Questie, the NPC dialogs and our own list say about one quest (for bug reports)"] =
+		"was Questie, die NPC-Dialoge und unsere eigene Liste über eine Quest sagen (für Fehlerberichte)",
 	["How close you have to get to a spot for a travel step to count as reached."] = "Wie nah du an einen Ort heran musst, damit ein Reiseschritt als erreicht gilt.",
 	["The language of the guides and the menus. Automatic follows the game. A guide that has no translation stays in English."] =
 		"Die Sprache der Guides und Menüs. Automatisch folgt dem Spiel. Ein Guide ohne Übersetzung bleibt englisch.",
@@ -619,6 +624,37 @@ local DE = {
 		"Führt ein Flug-, Ruhestein- oder Gebietsschritt zu Schritten, deren Quests alle erledigt, übersprungen oder nicht annehmbar sind (bis zur nächsten Reise), bietet eine Karte an, die Reise zu überspringen. Ohne deinen Klick wird nichts übersprungen. /fr adapt zeigt, was der Guide sieht.",
 	["what the route suggestions (skip a trip ...) see right now, or forget the suggestions you turned off"] =
 		"was die Routenvorschläge (Reise überspringen ...) gerade sehen, oder die abgelehnten Vorschläge vergessen",
+	-- Talent advisor (Talents.lua, TalentsUI.lua)
+	["Choose a talent build"] = "Talent-Build wählen",
+	["%d talent point: %s (%s) %d/%d"] = "%d Talentpunkt: %s (%s) %d/%d",
+	["%d talent points: %s (%s) %d/%d"] = "%d Talentpunkte: %s (%s) %d/%d",
+	["Click: open the talent window"] = "Klick: Talentfenster öffnen",
+	["ForeverRoute: talent build"] = "ForeverRoute: Talent-Build",
+	["No build chosen. Click to choose one."] = "Kein Build gewählt. Klicken, um einen zu wählen.",
+	["Talent build"] = "Talent-Build",
+	["Primary"] = "Primär",
+	["Secondary"] = "Sekundär",
+	["Level up"] = "Leveln",
+	["verified"] = "geprüft",
+	["unverified"] = "ungeprüft",
+	["Unverified build"] = "Ungeprüfter Build",
+	["%s variant"] = "%s-Variante",
+	["The build doesn't match the talent tree."] = "Der Build passt nicht zum Talentbaum.",
+	["rank %d at %d"] = "Rang %d auf %d",
+	["ForeverRoute: %s"] = "ForeverRoute: %s",
+	["ForeverRoute: not in this build. Expected: %s"] = "ForeverRoute: nicht in diesem Build. Erwartet: %s",
+	["Talents"] = "Talente",
+	["Talent advisor"] = "Talentberater",
+	["Shows where the next talent point goes: a line in the guide window while you have a point to spend, and the levels of the next picks on the talent window. Choose the build with the ForeverRoute button beside the talent window. Nothing is learned for you."] =
+		"Zeigt, wohin der nächste Talentpunkt geht: eine Zeile im Guide-Fenster, solange du einen Punkt zu verteilen hast, und die Stufen der nächsten Wahlen im Talentfenster. Den Build wählst du mit dem ForeverRoute-Knopf neben dem Talentfenster. Es wird nichts für dich gelernt.",
+	["Future picks shown on the talent window"] = "Kommende Wahlen im Talentfenster",
+	["How many picks after the next one show their level on the talent window. 0 shows only the next pick."] =
+		"Wie viele Wahlen nach der nächsten ihre Stufe im Talentfenster zeigen. 0 zeigt nur die nächste Wahl.",
+	["your talent build, the next picks with their levels, unspent points and picks outside the build (for bug reports)"] =
+		"dein Talent-Build, die nächsten Wahlen mit Stufen, unverteilte Punkte und Wahlen außerhalb des Builds (für Fehlerberichte)",
+	["open the talent window with the build choice"] = "das Talentfenster mit der Build-Auswahl öffnen",
+	["save this class's talent tree to the saved variables (for tools/Audit-Talents.js)"] =
+		"den Talentbaum dieser Klasse in den gespeicherten Variablen sichern (für tools/Audit-Talents.js)",
 }
 
 local TABLES = { deDE = DE }

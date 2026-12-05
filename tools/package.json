@@ -1,0 +1,9 @@
+{
+  "name": "foreverroute-tools",
+  "private": true,
+  "description": "Development tools for ForeverRoute (not part of the addon package). Only the tests and the Lua syntax check need these: npm install --prefix tools",
+  "devDependencies": {
+    "fengari": "^0.1.4",
+    "luaparse": "^0.3.1"
+  }
+}
