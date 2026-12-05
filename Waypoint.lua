@@ -111,12 +111,44 @@ function FR:PinWanted(step, e)
 	return not (completable and done)
 end
 
+-- A pure travel step: it has a ".goto" and nothing to do on the way (no quest, kill, loot, "+" line).
+-- Text-only lines and conditions do not count as tasks. Such a side step ("Travel toward X",
+-- "Enter the cave") may lead the arrow; a side step with a task must not take it from the main step.
+local function IsRoute(step)
+	local hasGoto = false
+	for _, e in ipairs(step.elements) do
+		if e.kind == "goto" then
+			hasGoto = true
+		elseif e.kind and e.kind ~= "zone" and e.kind ~= "subzone" and e.kind ~= "pin"
+			and not e.hidden and not e.cond then
+			return false
+		end
+	end
+	return hasGoto
+end
+
+-- The first unreached path point / arrival with a radius, else the first plain pin that is still
+-- wanted, over the given steps in order. Returns the element and its step.
+local function Pick(self, list)
+	for _, s in ipairs(list) do
+		for _, e in ipairs(s.elements) do
+			if e.kind == "goto" and e.wp.radius and not self:IsMarked(s, e) then return e, s end
+		end
+	end
+	for _, s in ipairs(list) do
+		for _, e in ipairs(s.elements) do
+			if e.kind == "goto" and not e.wp.radius and self:PinWanted(s, e) then return e, s end
+		end
+	end
+end
+
 -- Picks the waypoint of the active steps (side steps first, the current step last):
 --   1. one the player chose by hand (wpOverride),
---   2. the first path point / arrival with a radius that has not been reached,
---   3. the first plain pin that is still wanted, in the order the guide lists them,
+--   2. the route side steps and the current step: the first path point / arrival with a radius that
+--      has not been reached, else the first plain pin that is still wanted,
+--   3. the same for the side steps that have a task (kill, loot, quest ...),
 --   4. when every pin is done: the last plain pin of the current step.
--- Returns the element and its step.
+-- So a side task never takes the arrow from the highlighted step. Returns the element and its step.
 function FR:ChooseWaypoint(active)
 	local override = self.wpOverride
 	if override then
@@ -127,16 +159,14 @@ function FR:ChooseWaypoint(active)
 		end
 		self.wpOverride = nil
 	end
-	for _, s in ipairs(active) do
-		for _, e in ipairs(s.elements) do
-			if e.kind == "goto" and e.wp.radius and not self:IsMarked(s, e) then return e, s end
-		end
+	local primary, secondary = {}, {}
+	for n, s in ipairs(active) do
+		if n == #active or IsRoute(s) then primary[#primary + 1] = s else secondary[#secondary + 1] = s end
 	end
-	for _, s in ipairs(active) do
-		for _, e in ipairs(s.elements) do
-			if e.kind == "goto" and not e.wp.radius and self:PinWanted(s, e) then return e, s end
-		end
-	end
+	local e, s = Pick(self, primary)
+	if e then return e, s end
+	e, s = Pick(self, secondary)
+	if e then return e, s end
 	for n = #active, 1, -1 do
 		local s, pin = active[n], nil
 		for _, e in ipairs(s.elements) do
@@ -398,7 +428,7 @@ local function Layout(info)
 	local a = info.corpse and { 1, 0.4, 0.35 } or Accent()
 	arrow.badge:SetVertexColor(a[1], a[2], a[3], 0.22)
 	arrow.step:SetTextColor(a[1], a[2], a[3])
-	arrow.step:SetText(info.corpse and SKULL or tostring(FR.stepIndex or 0))
+	arrow.step:SetText(info.corpse and SKULL or tostring(info.step and info.step.idx or FR.stepIndex or 0))
 	arrow.badge:SetWidth(math.max(16, math.ceil(arrow.step:GetStringWidth() or 10) + 10))
 	arrow.title:SetWidth(0)
 	arrow.title:SetText(Who(info))
@@ -451,13 +481,13 @@ arrow:SetScript("OnUpdate", function(self, elapsed)
 	view = PickView()
 	if not view then self:Hide() return end
 	-- Ghost <-> alive, a new waypoint, or the step / its text changed.
-	if view ~= lastView or lastStep ~= FR.stepIndex or lastTitle ~= view.title then
+	if view ~= lastView or lastStep ~= view.step or lastTitle ~= view.title then
 		if view ~= lastView and (dismissed == view.wp or not FR:Get("showArrow")) then
 			lastView = view
 			self:Hide()
 			return
 		end
-		lastView, lastStep, lastTitle = view, FR.stepIndex, view.title
+		lastView, lastStep, lastTitle = view, view.step, view.title
 		Layout(view)
 		if not self:IsShown() and FR:Get("showArrow") and dismissed ~= view.wp then self:Show() end
 	end
