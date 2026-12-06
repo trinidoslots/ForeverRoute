@@ -41,6 +41,18 @@ function FR.FlightNodesFor(dest)
 	return list
 end
 
+-- Do two guide names ("Orgrimmar", "Crossroads") stand for the same place: the same name, or a flight master both match.
+function FR.SameFlightPlace(a, b)
+	if type(a) ~= "string" or type(b) ~= "string" then return false end
+	if a:lower() == b:lower() then return true end
+	local ids = {}
+	for _, n in ipairs(FR.FlightNodesFor(a)) do ids[n.id] = true end
+	for _, n in ipairs(FR.FlightNodesFor(b)) do
+		if ids[n.id] then return true end
+	end
+	return false
+end
+
 -- Where the guides get the flight path of the place: { map, x, y, flight master } or nil.
 function FR.FlightPlace(dest)
 	local places = FR.FLIGHT_PLACES and FR.FLIGHT_PLACES[Faction()]

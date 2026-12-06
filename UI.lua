@@ -1416,7 +1416,7 @@ function FR:ApplySettings(key)
 	if (key == "showJunkIcon" or key == "enableInventoryManager") and self.RefreshJunkIcons then self:RefreshJunkIcons() end
 	if type(key) == "string" and key:find("^partySteps") and self.RefreshPartySteps then self:RefreshPartySteps() end
 	-- Which "#hardcore" / "#softcore" steps show: the guide is read again.
-	if key == "hardcoreMode" and self.OnRouteSettingsChanged then self:OnRouteSettingsChanged() end
+	if (key == "hardcoreMode" or key == "travelMainSteps") and self.OnRouteSettingsChanged then self:OnRouteSettingsChanged() end
 	-- Ticking the box is also the wish to see them: turn the game's name plates on if they are off.
 	if (key == "nameplateIcons" or key == "customPlates") and self:Get(key) and self.EnableNameplates then self:EnableNameplates() end
 	local plateKey = type(key) == "string" and (key:find("^nameplate") or key:find("^plate") or key == "customPlates")
@@ -1675,7 +1675,7 @@ function FR:BuildDungeonMenu()
 	local function Add(tags)
 		for _, tag in ipairs(tags) do
 			list[#list + 1] = {
-				text = FR.DungeonName(tag),
+				text = FR.DungeonLabel(tag),
 				check = function() return FR.DungeonShown(tag, FR.current) end,
 				onClick = function() FR:SetDungeon(tag, not FR.DungeonShown(tag, FR.current)) end,
 			}

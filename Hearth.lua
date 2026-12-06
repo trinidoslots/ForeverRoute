@@ -27,6 +27,7 @@ local function Same(a, b)
 	if #a >= 4 and #b >= 4 and (a:find(b, 1, true) or b:find(a, 1, true)) then return true end
 	return false
 end
+FR.SamePlace = Same
 
 -- The place named in a step's text: "Hearth to Orgrimmar" -> "Orgrimmar".
 function FR.HearthPlace(text)

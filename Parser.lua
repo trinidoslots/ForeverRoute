@@ -1030,8 +1030,64 @@ local function PlainFlyLine(step)
 	return fly
 end
 
+-- The condition lines of a step (".zoneskip Orgrimmar" ...) as one string, to tell whether two steps carry the same.
+local function CondSig(step)
+	local parts = {}
+	for _, e in ipairs(step.elements) do
+		if e.cond then
+			local keys = {}
+			for k in pairs(e) do if k ~= "idx" then keys[#keys + 1] = k end end
+			table.sort(keys)
+			local p = {}
+			for _, k in ipairs(keys) do
+				local v = e[k]
+				if type(v) == "table" then
+					local items = {}
+					for _, x in ipairs(v) do items[#items + 1] = tostring(x) end
+					v = "{" .. table.concat(items, ",") .. "}"
+				end
+				p[#p + 1] = k .. "=" .. tostring(v)
+			end
+			parts[#parts + 1] = table.concat(p, ";")
+		end
+	end
+	return table.concat(parts, "|")
+end
+
+-- RestedXP lists one flight per class ("Warlock/Shaman: Omusa, fly to Orgrimmar" and "not Warlock: Tal, fly to
+-- Orgrimmar"), so a class that matches both gets the same flight twice in a row. The second one starts in the place
+-- the first one leads to: it is an empty step (it keeps its number, so the numbers match RestedXP) and the fallback of
+-- the first one is the only one. Only plain steps with the same conditions, with nothing but side steps and empty steps
+-- between them.
+local function MergeRepeatedFlights(flat)
+	local out, prev, merged = {}, nil, false
+	for i, s in ipairs(flat) do
+		local step = s
+		local side = s.sticky or s.completewith ~= nil
+		if s.elements and not side and #s.elements > 0 then
+			local fly = not s.include and not s.generated and PlainFlyLine(s)
+			if fly then
+				local sig = CondSig(s)
+				if prev and prev.sig == sig and FR.SameFlightPlace and FR.SameFlightPlace(prev.dest, fly.dest) then
+					step = {}
+					for k, v in pairs(s) do step[k] = v end
+					step.elements = {}
+					merged = true
+				else
+					prev = { dest = fly.dest, sig = sig }
+				end
+			else
+				prev = nil
+			end
+		end
+		out[i] = step
+	end
+	return merged and out or flat
+end
+
 function FR.AddFlightFallbacks(flat)
 	if not (FR.FlightPlace and FR.FLIGHT_PLACES) then return flat end
+	flat = MergeRepeatedFlights(flat)
 	local out = {}
 	for i, s in ipairs(flat) do
 		local fly = not s.include and not s.sticky and not s.generated and s.elements and PlainFlyLine(s)
@@ -1099,10 +1155,84 @@ function FR.AddFlightFallbacks(flat)
 	return out
 end
 
+-- Travel steps as main steps ------------------------------------------------------------------
+-- The guides often write a "Fly to X" or "Use your Hearthstone" step with "#completewith <later step>". That makes it
+-- a side step: small above the current step, never in the way, gone as soon as the later step is reached. A step
+-- that only travels is a step of the route, so it is made an ordinary main step (Engine.lua: IsSideStep is
+-- "completewith or sticky"). Steps that do more than travel (quests, vendors ...), sticky steps and steps that
+-- wait for another step ("#requires") stay as the guide has them.
+-- A promoted step is passed on its own when you already stand at its destination (cond "atdest", FR.AtDestination),
+-- besides the conditions the guide gives it and the fallbacks of Hearth.lua / Flight.lua.
+local ARRIVE_RADIUS = 60   -- yards from the destination flight master
+
+-- The one travel line of a step that has nothing else to do: its fly line (PlainFlyLine) or its hearthstone line
+-- (only goto / target / text / condition lines besides it).
+local function PlainTravelLine(step)
+	local fly = PlainFlyLine(step)
+	if fly then return fly, "fly" end
+	local hs
+	for _, e in ipairs(step.elements) do
+		if e.kind == "hs" then
+			if hs then return nil end
+			hs = e
+		elseif not (e.cond or e.kind == nil or e.kind == "goto" or e.kind == "target") then
+			return nil
+		end
+	end
+	if hs then return hs, "hs" end
+end
+
+function FR.PromoteTravelSteps(flat)
+	if not FR:Get("travelMainSteps") then return flat end
+	local out = {}
+	for i, s in ipairs(flat) do
+		local line, kind
+		if s.completewith ~= nil and not s.sticky and not s.requires and not s.include and not s.generated and s.elements then
+			line, kind = PlainTravelLine(s)
+		end
+		if not line then
+			out[#out + 1] = s
+		else
+			-- a copy: the originals are shared between the guides
+			local c = {}
+			for k, v in pairs(s) do c[k] = v end
+			c.elements = {}
+			for k, v in ipairs(s.elements) do c.elements[k] = v end
+			c.completewith = nil
+			c.promoted = true
+			local at
+			if kind == "fly" then
+				local place = FR.FlightPlace and FR.FlightPlace(line.dest)
+				local gt = place and H["goto"]({ place[1], place[2], place[3] }, nil, {})
+				if gt and gt.wp and gt.wp.mapID then
+					gt.wp.radius = ARRIVE_RADIUS
+					at = { wp = gt.wp }
+				end
+			else
+				local area
+				for _, e in ipairs(s.elements) do
+					if e.cond == "bindlocation" and e.area then area = e.area end   -- (reversed or not, it names the place the stone leads to)
+				end
+				local place = FR.HearthPlace and FR.HearthPlace(line.text)
+				if not area and place and FR.HEARTH_AREAS then area = FR.HEARTH_AREAS[FR.NormPlace and FR.NormPlace(place) or ""] end
+				if area or place then at = { area = area, place = place } end
+			end
+			if at then
+				at.cond, at.textOnly, at.hidden, at.generated = "atdest", true, true, true
+				at.idx = #c.elements + 1
+				c.elements[at.idx] = at
+			end
+			out[#out + 1] = c
+		end
+	end
+	return out
+end
+
 function FR:ParseGuide(g)
 	if g.steps then return g.steps end
 	local flat = {}
 	Expand(self, g, flat, function(s) return StepShown(s, g) end, { n = 0, seen = {} }, 0, nil, nil, { [g] = true })
+	if not g.detour then flat = FR.PromoteTravelSteps(flat) end
 	if not g.detour and FR.AddHearthFallbacks then flat = FR.AddHearthFallbacks(flat) end
 	if not g.detour and FR.AddFlightFallbacks then flat = FR.AddFlightFallbacks(flat) end
 

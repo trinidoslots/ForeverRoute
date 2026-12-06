@@ -248,7 +248,7 @@ function Page:Check(key, label, tip, opts)
 	f.label:SetPoint("RIGHT", f, "RIGHT", -2, 0)
 	f.label:SetJustifyH("LEFT")
 	f.label:SetWordWrap(false)
-	FR:Loc(f.label, label)
+	if opts.text then f.label:SetText(opts.text()) else FR:Loc(f.label, label) end
 
 	local function paint()
 		local th = FR.Theme()
@@ -268,9 +268,10 @@ function Page:Check(key, label, tip, opts)
 		f.checked = value
 		paint()
 	end)
-	f:SetScript("OnEnter", function() f.hover = true; paint(); Tip(f, label, tip) end)
+	f:SetScript("OnEnter", function() f.hover = true; paint(); Tip(f, opts.text and opts.text() or label, tip) end)
 	f:SetScript("OnLeave", function() f.hover = false; paint(); GameTooltip:Hide() end)
 	function f:Refresh()
+		if opts.text then self.label:SetText(opts.text()) end   -- the text can change (the dungeon list is sorted by level)
 		local locked = opts.locked and opts.locked()
 		if locked ~= nil then
 			self.checked, self.locked = locked and true or false, true
@@ -636,6 +637,8 @@ general:Check("adaptLevel", "Offer to drop low-XP quests when ahead",
 	"When you are two or more levels above the guide, a card offers to skip the quests still ahead that are grey for you or give far less XP than the others. Quests that a quest you keep needs stay. /fr missed lists them and can bring them back. Needs the Questie addon.")
 general:Check("adaptNearbyStep", "Offer a nearby later step first",
 	"When the current step is far away and one of the next steps (quests you can accept, turn in or work on) is right where you stand, a card offers to do that one first. The guide goes back to the step you left once it is done. /fr adapt shows what the guide sees.")
+general:Check("travelMainSteps", "Fly and hearthstone steps are main steps",
+	"A step that only flies or only uses the hearthstone is a step of its own, with its own number, instead of a small note above another step. It is passed when you already stand at where it leads. Switched off, the guide shows it as the guide's author wrote it.")
 general:Check("hearthFallback", "Travel step when the hearthstone does not fit",
 	"A \"Hearth to ...\" step is hidden while your hearthstone is bound somewhere else or cooling down, and a step that sends you there by flight path or on foot is shown instead. /fr bind shows how the guide reads your hearthstone.")
 general:Check("flightFallback", "Travel step when a flight path is missing",
@@ -768,12 +771,15 @@ nav:Check("minimapPins", "Show step numbers on the minimap", "The same numbers o
 local dungeons = NewPage("Dungeons")
 dungeons:Header("Optional dungeons")
 dungeons:Note("Steps for a dungeon only show while it is ticked. Ticking one in a route without dungeons moves you to the matching route with dungeons. The route's own choice is only the starting point.")
-for _, d in ipairs(FR.DUNGEONS) do
-	local tag = d[1]
-	dungeons:Check("dungeon:" .. tag, FR.DungeonName(tag), "Shows the steps of this dungeon in your route.", {
+-- The rows are slots: row i is the i-th dungeon by level range (FR.SortedDungeons), looked up each time, so the order
+-- and the ranges are right even when the game's dungeon list arrives after the page was built.
+for i = 1, #FR.DUNGEONS do
+	local function Tag() return FR.SortedDungeons()[i] end
+	dungeons:Check("dungeon:" .. i, FR.DUNGEONS[i][3], "Shows the steps of this dungeon in your route.", {
 		half = true,
-		get = function() return FR.DungeonShown(tag, FR.current) end,
-		set = function(value) FR:SetDungeon(tag, value) end,
+		text = function() return FR.DungeonLabel(Tag()) end,
+		get = function() return FR.DungeonShown(Tag(), FR.current) end,
+		set = function(value) FR:SetDungeon(Tag(), value) end,
 	})
 end
 dungeons:Buttons({
@@ -797,7 +803,7 @@ Control({
 		local required = FR.SplitDungeons(g)
 		if #required > 0 then
 			local names = {}
-			for _, tag in ipairs(required) do names[#names + 1] = FR.DungeonName(tag) end
+			for _, tag in ipairs(required) do names[#names + 1] = FR.DungeonLabel(tag) end
 			requiredNote.fs:SetText(L2["Required Dungeons"] .. ": " .. table.concat(names, ", ") .. "\n"
 				.. L2["Optional Dungeons"] .. ": " .. L2["These dungeons are less efficient for your class, but you can select them if you'd like to include them in your route."])
 		else

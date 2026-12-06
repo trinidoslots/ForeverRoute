@@ -436,6 +436,10 @@ local function CondFails(e)
 		-- The generated hearthstone / flight fallback steps (Parser.lua) only show once the step they stand
 		-- in for is the one you are on or the next (FR.FallbackNear, below).
 		return not FR.FallbackNear(e)
+	elseif c == "atdest" then
+		-- A fly / hearthstone step made a main step (Parser.lua, FR.PromoteTravelSteps): passed when you stand
+		-- at where it leads.
+		return FR.AtDestination(e)
 	end
 	return false
 end
@@ -600,6 +604,7 @@ local COND_TEXT = {
 	zoneskip = function() return "zone does not fit" end,
 	subzoneskip = function() return "area does not fit" end,
 	fbnear = function() return "not needed yet" end,
+	atdest = function() return "already at the destination" end,
 }
 
 local function DoneSource(self, step, e)
@@ -713,6 +718,30 @@ function FR.FallbackNear(e)
 	local t = TargetIndex(g, r) or r
 	if e.standKind == "fp" then return cur >= r and cur <= t + 2 end
 	return cur >= t - 1 and cur <= t
+end
+
+-- Do you stand where a promoted fly / hearthstone step leads (cond "atdest")? Fly: within the radius of the
+-- destination's flight master (the zone alone is not enough: Ratchet and the Crossroads are both in The Barrens).
+-- Hearthstone: in the area the stone is bound to, or in the zone / place it is named after. Unknown: no.
+function FR.AtDestination(e)
+	if UnitIsGhost and UnitIsGhost("player") then return false end
+	if e.wp then
+		if not FR:ResolveWaypoint(e.wp) then return false end
+		local dist = FR:GetWaypointVector({ wx = e.wp.north, wy = e.wp.west, cont = e.wp.instance })
+		return dist ~= nil and dist <= (e.wp.radius or 60)
+	end
+	local sub = FR.SafeText(GetSubZoneText)
+	if e.area and sub ~= "" and AreaName(e.area) == sub then return true end
+	if e.place and FR.NormPlace and FR.SamePlace then
+		local want = FR.NormPlace(e.place)
+		if want then
+			for _, here in ipairs({ sub, FR.SafeText(GetZoneText), FR.SafeText(GetRealZoneText) }) do
+				local h = here ~= "" and FR.NormPlace(here) or nil
+				if h and FR.SamePlace(want, h) then return true end
+			end
+		end
+	end
+	return false
 end
 
 -- Seconds a finished step stays so the tick can be seen (setting "Step advance delay").
@@ -1156,6 +1185,12 @@ function FR:OnGuideFinished()
 	-- off) is passed over: on to its own "next".
 	local hops = 0
 	while nextGuide and nextGuide ~= g and hops < 6 and self:IsGuideEmpty(nextGuide) do
+		-- Never silent: a guide that is passed over says why (its dungeon is turned off).
+		local tag = FR.DungeonOnlyTag(nextGuide)
+		if tag and not FR.DungeonShown(tag, nextGuide) then
+			self:Print(string.format(FR.L["Skipped %s: %s is turned off in your dungeon choices (right-click menu, Dungeons)."],
+				nextGuide.short, FR.DungeonName(tag)))
+		end
 		local r = nextGuide.next and nextGuide.next:match("^([^;]+)")
 		nextGuide = r and self:FindGuide(r, nextGuide.group, nextGuide.lang) or nil
 		hops = hops + 1
@@ -1710,14 +1745,15 @@ function FR:PrintDungeons()
 	self:Print(string.format("%s  (group: %s%s)  phase %d", g.title, tostring(g.group),
 		g.header.disabledungeons and ", #disabledungeons" or "", FR.PHASE))
 	local mine = ForeverRouteDB and ForeverRouteDB.dungeons or {}
-	for _, d in ipairs(FR.DUNGEONS) do
-		local tag = d[1]
+	for _, tag in ipairs(FR.SortedDungeons()) do
 		local why
 		if g.header.disabledungeons then why = "this guide has no dungeon steps"
 		elseif mine[tag] ~= nil then why = "your choice"
 		elseif FR.DungeonDefault(tag, g.group) ~= nil then why = "default of the guide group (.enabledungeon)"
 		else why = "default (off)" end
-		self:Print(string.format("   %-7s %-3s  %s", tag, FR.DungeonEnabled(tag, g) and "ON" or "off", why))
+		local lo, hi, src = FR.DungeonLevels(tag)
+		self:Print(string.format("   %-7s %-3s  %-6s %s  %s", tag, FR.DungeonEnabled(tag, g) and "ON" or "off",
+			lo and (lo .. "-" .. hi) or "?", why, src and ("(levels: " .. src .. ")") or "(levels: unknown)"))
 	end
 end
 

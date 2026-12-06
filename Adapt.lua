@@ -95,23 +95,46 @@ local function StepAlive(step, accepted)
 	return true, "text only"
 end
 
+-- The place a step flies to ("Fly to <place>"), or nil.
+local function FlyDest(s)
+	for _, e in ipairs(s.elements) do
+		if not e.cond and e.kind == "fly" and e.dest then return e.dest end
+	end
+end
+
+-- Do two flights lead to the same place (Flight.lua)?
+local function SameTrip(a, b)
+	return FR.SameFlightPlace ~= nil and FR.SameFlightPlace(a, b)
+end
+
 -- What the trip at step `i` of guide `g` leads to. Returns nil when step i is no trip, else
 -- { from = i, to = index of the next trip (0 = none within reach), steps = { { idx, alive, why } }, dead = bool, place }.
 local function AnalyzeTrip(g, i)
 	local trip = g.steps[i]
 	if not (trip and IsTravelStep(trip)) then return nil end
 	local r = { from = i, to = 0, steps = {}, dead = false }
-	for _, e in ipairs(trip.elements) do
-		if e.kind == "fly" and e.dest then r.place = e.dest end
-	end
+	local flyDest = FlyDest(trip)
+	r.place = flyDest
 	local accepted, real, allDead = {}, 0, true
 	for j = i + 1, math.min(#g.steps, i + MAX_LEG) do
 		local s = g.steps[j]
-		if IsTravelStep(s) and not FR:IsStepSkipped(s) then r.to = j break end
-		local alive, why = StepAlive(s, accepted)
-		r.steps[#r.steps + 1] = { idx = j, alive = alive, why = why }
-		if not (s.empty or s.blank) then real = real + 1 end
-		if alive then allDead = false end
+		if IsTravelStep(s) and not FR:IsStepSkipped(s) then
+			-- A second flight to the same place is the same trip (the guides list one flight per class), not the
+			-- end of the leg: what follows it is what this trip leads to.
+			if not SameTrip(flyDest, FlyDest(s)) then r.to = j break end
+			r.steps[#r.steps + 1] = { idx = j, alive = false, why = "the same flight again", same = true }
+		else
+			local alive, why = StepAlive(s, accepted)
+			r.steps[#r.steps + 1] = { idx = j, alive = alive, why = why }
+			-- The steps ForeverRoute adds itself (a way to a flight master, a way to the hearthstone place) are
+			-- no work of the leg: they are shown only while the trip cannot be taken.
+			if s.generated then
+				r.steps[#r.steps].why, r.steps[#r.steps].added = "added by ForeverRoute, not counted", true
+			else
+				if not (s.empty or s.blank) then real = real + 1 end
+				if alive then allDead = false end
+			end
+		end
 		if not r.place then
 			for _, e in ipairs(s.elements) do
 				if e.kind == "goto" and e.wp and FR:ResolveWaypoint(e.wp) and e.wp.zone then r.place = e.wp.zone break end
@@ -840,7 +863,8 @@ function FR:PrintAdapt(reset)
 		for _, x in ipairs(r.steps) do
 			local s = g.steps[x.idx]
 			if not (s.empty or s.blank) then
-				Line(string.format("%s step %d: %s |cff888888(%s)|r", x.alive and "|cff40ff40alive|r" or "|cffff8040dead |r", x.idx, FR.StepSummary(s), x.why))
+				local mark = (x.added or x.same) and "|cff888888-----|r" or x.alive and "|cff40ff40alive|r" or "|cffff8040dead |r"
+				Line(string.format("%s step %d: %s |cff888888(%s)|r", mark, x.idx, FR.StepSummary(s), x.why))
 			end
 		end
 		Line(r.dead and "-> every step is dead: the trip is offered" or "-> something is left to do: nothing is offered")

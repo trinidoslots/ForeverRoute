@@ -290,6 +290,7 @@ local DE = {
 	-- Chat
 	["v%s loaded, %d guides. Type %s for commands."] = "v%s geladen, %d Guides. %s zeigt die Befehle.",
 	["Guide finished. Loading: %s"] = "Guide abgeschlossen. Lade: %s",
+	["Skipped %s: %s is turned off in your dungeon choices (right-click menu, Dungeons)."] = "%s übersprungen: %s ist in deiner Dungeon-Auswahl ausgeschaltet (Rechtsklick-Menü, Dungeons).",
 	["Commands:"] = "Befehle:",
 	["show / hide the guide window"] = "Guide-Fenster ein-/ausblenden",
 	["choose a guide"] = "Guide auswählen",
@@ -445,6 +446,10 @@ local DE = {
 	["Your hearthstone cannot take you to %s now (set elsewhere or cooling down). Travel there by flight path or on foot."] =
 		"Dein Ruhestein bringt dich gerade nicht nach %s (anderswo gesetzt oder in der Abklingzeit). Reise per Flugroute oder zu Fuß dorthin.",
 	["where the hearthstone is bound and how the guide reads it (for bug reports)"] = "wo der Ruhestein gebunden ist und wie der Guide ihn liest (für Fehlerberichte)",
+	-- Fly and hearthstone steps as main steps (Parser.lua)
+	["Fly and hearthstone steps are main steps"] = "Flug- und Ruhestein-Schritte sind Hauptschritte",
+	["A step that only flies or only uses the hearthstone is a step of its own, with its own number, instead of a small note above another step. It is passed when you already stand at where it leads. Switched off, the guide shows it as the guide's author wrote it."] =
+		"Ein Schritt, der nur fliegt oder nur den Ruhestein benutzt, ist ein eigener Schritt mit eigener Nummer statt eines kleinen Hinweises über einem anderen Schritt. Er wird übersprungen, wenn du schon dort stehst, wohin er führt. Ausgeschaltet zeigt der Guide ihn so, wie der Autor ihn geschrieben hat.",
 	-- Flight paths (Flight.lua)
 	["Travel step when a flight path is missing"] = "Reiseschritt, wenn eine Flugroute fehlt",
 	["A \"Fly to ...\" step is hidden while you have not learned the flight path of that place, and a step that sends you to its flight master on foot is shown instead. /fr fp shows how the guide reads your flight paths."] =

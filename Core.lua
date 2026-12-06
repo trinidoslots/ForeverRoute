@@ -453,22 +453,24 @@ end
 -- Tags as the guides write them (".dungeon WC"). The area id gives the name in
 -- the client's language (same ids as RestedXP's DB\forever\db.lua); the English
 -- name is the fallback. Order = level order, as shown in the settings.
+-- Fields 4 and 5: the level range as the dungeons are played (the last resort for FR.DungeonLevels; Hall of Thanes
+-- and Ruins of Lordaeron have none here, their range comes from their guides).
 FR.DUNGEONS = {
-	{ "RFC", 2437, "Ragefire Chasm" },
-	{ "WC", 718, "Wailing Caverns" },
-	{ "SFK", 209, "Shadowfang Keep" },
-	{ "DM", 1581, "The Deadmines" },
-	{ "BFD", 719, "Blackfathom Deeps" },
-	{ "STOCKS", 717, "The Stockade" },
-	{ "GNOMER", 133, "Gnomeregan" },
-	{ "RFK", 491, "Razorfen Kraul" },
-	{ "SM", 796, "Scarlet Monastery" },
-	{ "RFD", 722, "Razorfen Downs" },
-	{ "ULDA", 1337, "Uldaman" },
-	{ "ZF", 978, "Zul'Farrak" },
-	{ "MARA", 2100, "Maraudon" },
-	{ "ST", 1417, "Sunken Temple" },
-	{ "BRD", 1584, "Blackrock Depths" },
+	{ "RFC", 2437, "Ragefire Chasm", 13, 18 },
+	{ "WC", 718, "Wailing Caverns", 17, 24 },
+	{ "SFK", 209, "Shadowfang Keep", 22, 30 },
+	{ "DM", 1581, "The Deadmines", 17, 26 },
+	{ "BFD", 719, "Blackfathom Deeps", 24, 32 },
+	{ "STOCKS", 717, "The Stockade", 24, 32 },
+	{ "GNOMER", 133, "Gnomeregan", 29, 38 },
+	{ "RFK", 491, "Razorfen Kraul", 29, 38 },
+	{ "SM", 796, "Scarlet Monastery", 34, 45 },
+	{ "RFD", 722, "Razorfen Downs", 37, 46 },
+	{ "ULDA", 1337, "Uldaman", 41, 51 },
+	{ "ZF", 978, "Zul'Farrak", 42, 54 },
+	{ "MARA", 2100, "Maraudon", 46, 55 },
+	{ "ST", 1417, "Sunken Temple", 50, 60 },
+	{ "BRD", 1584, "Blackrock Depths", 52, 60 },
 	{ "HOT", 16919, "Hall of Thanes" },
 	{ "ROL", 153, "Ruins of Lordaeron" },
 }
@@ -496,6 +498,91 @@ function FR.DungeonName(tag)
 		if ok and type(name) == "string" and name ~= "" then return name end
 	end
 	return d[3]
+end
+
+-- The level range of a dungeon: lo, hi, source ("game", "built-in" or "guide"), or nil.
+-- 1. what the game says (the group finder's dungeon list: its minimum / maximum levels, matched by name),
+-- 2. the built-in range (FR.DUNGEONS),
+-- 3. the range of the dungeon's own guide ("17-18 Ruins of Lordaeron"; only for dungeons without a built-in one).
+-- A found range is kept for the session; "nothing found" is looked up again (guides and the game load late).
+local dungeonLevels = {}
+local lfgLevels, lfgTried   -- [lower-case dungeon name] = { lo, hi }, or false when the game has no such list
+
+local function ReadLfgLevels()
+	if lfgLevels then return lfgLevels end
+	if type(GetLFGDungeonInfo) ~= "function" then return false end
+	-- an empty answer (the list is not loaded yet) is asked again, but not on every call
+	if lfgTried and GetTime() - lfgTried < 30 then return false end
+	lfgTried = GetTime()
+	local found, any = {}, false
+	for id = 1, 3000 do
+		local ok, name, _, _, minL, maxL, _, minRec, maxRec = pcall(GetLFGDungeonInfo, id)
+		if ok and type(name) == "string" and name ~= "" then
+			local lo, hi = tonumber(minRec) or 0, tonumber(maxRec) or 0
+			if lo <= 0 or hi <= 0 then lo, hi = tonumber(minL) or 0, tonumber(maxL) or 0 end
+			if lo > 0 and hi >= lo and hi < 100 then
+				local key = name:lower()
+				if not found[key] then found[key] = { lo, hi }; any = true end
+			end
+		end
+	end
+	if any then lfgLevels = found end
+	return lfgLevels or false
+end
+
+function FR.DungeonLevels(tag)
+	local c = dungeonLevels[tag]
+	if c then return c[1], c[2], c[3] end
+	local d = dungeonByTag[tag]
+	if not d then return nil end
+	local lo, hi, source
+	local lfg = ReadLfgLevels()
+	local hit = lfg and (lfg[FR.DungeonName(tag):lower()] or lfg[d[3]:lower()])
+	if hit then lo, hi, source = hit[1], hit[2], "game" end
+	if not lo and d[4] then lo, hi, source = d[4], d[5], "built-in" end
+	if not lo and FR.GuideLevelRange then
+		for _, g in ipairs(FR.guides) do
+			if type(g.raw) == "string" and g.raw:find(".enabledungeon", 1, true) and FR.DungeonOnlyTag(g) == tag then
+				local a, b = FR.GuideLevelRange(g)
+				if a and (not lo or a < lo) then lo = a end
+				if b and (not hi or b > hi) then hi = b end
+			end
+		end
+		if lo and hi then source = "guide" else lo, hi = nil, nil end
+	end
+	if not lo then return nil end
+	dungeonLevels[tag] = { lo, hi, source }
+	return lo, hi, source
+end
+
+-- "Wailing Caverns (17-24)"; the plain name when no range is known.
+function FR.DungeonLabel(tag)
+	local lo, hi = FR.DungeonLevels(tag)
+	local name = FR.DungeonName(tag)
+	if not lo then return name end
+	return string.format("%s (%d-%d)", name, lo, hi)
+end
+
+-- Every dungeon tag, lowest level range first (then the higher end, then the order of FR.DUNGEONS); the ones without a
+-- known range come last. `tags` = the tags to sort (all of them by default).
+function FR.SortedDungeons(tags)
+	local list = {}
+	for i, d in ipairs(FR.DUNGEONS) do list[#list + 1] = { tag = d[1], i = i } end
+	if tags then
+		local want = {}
+		for _, t in ipairs(tags) do want[t] = true end
+		for k = #list, 1, -1 do if not want[list[k].tag] then table.remove(list, k) end end
+	end
+	for _, x in ipairs(list) do x.lo, x.hi = FR.DungeonLevels(x.tag) end
+	table.sort(list, function(a, b)
+		if (a.lo ~= nil) ~= (b.lo ~= nil) then return a.lo ~= nil end
+		if a.lo and a.lo ~= b.lo then return a.lo < b.lo end
+		if a.hi and a.hi ~= b.hi then return a.hi < b.hi end
+		return a.i < b.i
+	end)
+	local out = {}
+	for _, x in ipairs(list) do out[#out + 1] = x.tag end
+	return out
 end
 
 -- The dungeon tag of a guide that is nothing but that dungeon's run ("31-31 Gnomeregan",
@@ -546,14 +633,14 @@ end
 
 -- The dungeons split as RestedXP 4.11.36 shows them: the ones the guide's group turns on
 -- (".enabledungeon") are "required" for that route, the others "optional". Two lists of tags in
--- the order of FR.DUNGEONS. A guide without dungeon steps has no required ones.
+-- the order of FR.SortedDungeons (by level range). A guide without dungeon steps has no required ones.
 function FR.SplitDungeons(g)
 	local required, optional = {}, {}
-	for _, d in ipairs(FR.DUNGEONS) do
-		if FR.HasDungeonSteps(g) and FR.DungeonDefault(d[1], g.group) == true then
-			required[#required + 1] = d[1]
+	for _, tag in ipairs(FR.SortedDungeons()) do
+		if FR.HasDungeonSteps(g) and FR.DungeonDefault(tag, g.group) == true then
+			required[#required + 1] = tag
 		else
-			optional[#optional + 1] = d[1]
+			optional[#optional + 1] = tag
 		end
 	end
 	return required, optional
@@ -699,6 +786,7 @@ FR.defaults = {
 	stepHold = 0.7,             -- seconds a finished step stays on screen with its ticks before the guide moves on (Engine.lua)
 	versionChannel = true,        -- join the hidden channel FRVersion to hear about newer versions (VersionCheck.lua)
 	skipUnavailable = true,       -- pass "accept" steps whose quests the quest giver did not offer when you talked to them (Engine.lua, QuestAuto.lua)
+	travelMainSteps = true,        -- a step that only flies or only uses the hearthstone is a main step even when the guide gives it "#completewith" (Parser.lua)
 	hearthFallback = true,         -- a hearthstone step that does not fit (bound elsewhere, cooldown) gets a travel step to the same place (Hearth.lua)
 	flightFallback = true,         -- a "Fly to ..." step for a flight path that was never learned gets a step that leads there (Flight.lua)
 	missingQuestPrompt = true,   -- a step stuck on a quest you do not have shows a card: create a route or skip it (MissingQuest.lua)

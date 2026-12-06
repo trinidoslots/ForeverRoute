@@ -19,6 +19,7 @@
 //   A7  Eastern Kingdoms world coordinates (".goto 1415/0,west,north") that were never converted from the Wrath
 //       map to Forever's (Vanilla) one, so they land in the wrong zone. --emit-coord-fixes writes CoordFixes.lua
 //   A8  GuideFixes.lua (steps the addon leaves out): an entry that matches no step. The other rules do not see those steps.
+//   A9  (only with --rule A9) side steps that only fly or only use the hearthstone, which the addon makes main steps (informational)
 //
 // The tag rules ("<< Horde Shaman/Mage", "!Undead", "(A/B)") mirror FR.Applies in Conditions.lua; #include
 // is expanded like Expand() in Parser.lua. A finding that was reviewed and is fine goes into
@@ -374,6 +375,29 @@ for (const g of guides) {
 		}
 	}
 }
+// A9 (only with --rule A9, informational): side steps ("#completewith", not sticky, no "#requires") whose only work is one
+// ".fly" or one ".hs" line. The addon makes them main steps (Parser.lua, FR.PromoteTravelSteps, setting "Fly and hearthstone
+// steps are main steps"): one finding per guide with the counts. Lines other than these never make a step "more than travel".
+if (RULES.includes("A9")) {
+	const WORK = new Set(["accept", "daily", "acceptmultiple", "turnin", "dailyturnin", "complete", "collect", "train", "vendor", "trainer",
+		"stable", "home", "use", "cast", "fp", "bankdeposit", "bankwithdraw", "bank", "equip", "buy", "abandon", "skipgossip", "gossip", "mob", "kill"]);
+	for (const g of guides) {
+		if (!wanted(g)) continue;
+		const seen = new Set();
+		let fly = 0, hs = 0;
+		for (const c of combosFor(g)) {
+			for (const s of flatten(g, c)) {
+				if (!s.dirs.completewith || s.dirs.sticky || s.dirs.requires || seen.has(s.ln)) continue;
+				const travel = s.lines.filter((e) => e.cmd === "fly" || e.cmd === "hs");
+				if (travel.length !== 1 || s.lines.some((e) => e.cmd && WORK.has(e.cmd))) continue;
+				seen.add(s.ln);
+				if (travel[0].cmd === "fly") fly++; else hs++;
+			}
+		}
+		if (fly + hs > 0) report("A9", g.title, fly + " fly and " + hs + " hearthstone side step(s) become main steps", null, g.fileShort);
+	}
+}
+
 // A1a: unguarded hearth steps the engine cannot guard either (place unknown)
 if (RULES.includes("A1")) {
 	const places = new Map();

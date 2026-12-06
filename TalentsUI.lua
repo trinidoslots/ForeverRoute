@@ -453,11 +453,13 @@ local function Paint()
 end
 
 local queued = false
+local HookWindow   -- (defined below: the refresh hooks the window the first time the advisor is on and the window exists)
 function UI.Refresh()
 	if queued then return end
 	queued = true
 	C_Timer.After(0, function()
 		queued = false
+		if HookWindow then pcall(HookWindow) end
 		local ok, err = pcall(Paint)
 		if not ok then
 			if FR.debug then FR:Print("talent window: " .. tostring(err)) end
@@ -476,7 +478,10 @@ end
 -- Hooking the window -----------------------------------------------------------------------------------------
 
 local hookedFrames = {}
-local function HookWindow()
+function HookWindow()
+	-- With the advisor off nothing of ours touches Blizzard's talent window: no hooks, no frames. (Switching it
+	-- on again hooks the window at the next refresh, see UI.Refresh.)
+	if not (ForeverRouteDB and FR:Get("talentAdvisor")) then return end
 	local window, talents = Frames()
 	if not window or hookedFrames[talents] then return end
 	hookedFrames[talents] = true

@@ -11,6 +11,7 @@ A step-by-step leveling guide addon for **WoW Forever**. It shows the next step 
 - `/fr quests` lists quests in your log that the rest of the guide no longer mentions
 - Attunements & Keys (guide menu): the quickest way to get attuned to Onyxia, Molten Core, Blackwing Lair and Naxxramas, and to get the Upper Blackrock Spire, Blackrock Depths, Dire Maul and Scholomance keys
 - Talent advisor: pick a leveling or dungeon build for your class with the ForeverRoute button beside the talent window (separately for the Primary and Secondary talents). A line in the guide window says where your next point goes, and the talent window shows the levels of the next picks, with a glow on the next one. Nothing is learned for you. `/fr talents` shows what the advisor sees
+- Fly and hearthstone steps are main steps: a step that only flies or only uses the hearthstone is a step of its own with its own number, even where the guide wrote it as a small side step. It is passed when you already stand where it leads (setting "Fly and hearthstone steps are main steps")
 - Waypoint arrow, world map pins and minimap pins
 - Name plate icons for the enemies and NPCs the current step needs
 - Optional quest automation (accept, turn in, gossip) and an inventory/junk manager
