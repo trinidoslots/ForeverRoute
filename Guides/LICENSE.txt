@@ -11,6 +11,16 @@ Changes made for ForeverRoute:
   be matched with its English twin.
 - enUS\forever\RestedXP-Skyborne.lua holds RestedXP's two Zephras Isle guides followed by the
   guides of RestedXP's Forever\Forever.lua (levels 13-60), registered the same way.
+- enUS\forever\dungeon\Forever-NewDungeons.lua holds the dungeon quest guides for Blackmaw Hold
+  (Horde) and Shaper's Terrace (both factions). They are taken from the addon RXPReloaded Vanilla
+  (Forever\Forever.lua, version 26, which needs RXPGuides) and registered through
+  ForeverRoute.RegisterGuide. The commands .skipto and .questcount and the Felwood and
+  Winterspring reputation routes of Blackmaw Hold were left out, and the Blackmaw Hold entrance
+  point was set to 38.6,33.2 in Azshara and the Shaper's Terrace entrance point to 48.1,6.1 in
+  Un'Goro Crater. The Alliance guide for Blackmaw Hold was derived by
+  ForeverRoute from the Horde guide and is not from RestedXP; it leaves out the Blackmaw Reclamation
+  chain, five of whose quests are listed as Horde-only. RXPReloaded Vanilla ships no
+  license file; the guides are treated like the other RestedXP guides here.
 - The step text itself is unchanged. In the program (not in these files) a
   translated guide that is behind its English version is completed from the English
   guide: steps the translation does not have yet are shown in English.

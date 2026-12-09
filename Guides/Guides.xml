@@ -197,6 +197,7 @@
 	<Script file="enUS\forever\dungeon\Horde-1-12_Mulgore.lua"/>
 	<Script file="enUS\forever\dungeon\Horde-12-22_Barrens.lua"/>
 	<Script file="enUS\forever\dungeon\RestedXP-Skyborne.lua"/>
+	<Script file="enUS\forever\dungeon\Forever-NewDungeons.lua"/>
 	<Script file="enUS\survival\A-Classic-Alliance-1-10_NightElf.lua"/>
 	<Script file="enUS\survival\A-Classic-Alliance-1-13_Human.lua"/>
 	<Script file="enUS\survival\A-Classic-Alliance-1-14_DwarfGnome.lua"/>
