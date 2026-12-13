@@ -1123,6 +1123,13 @@ end
 
 FR.StepLines = StepLines
 
+-- StepLines for the list: a step that raises an error is marked broken and shows that instead.
+local function SafeLines(step)
+	local ok, text = FR:TryStep(step, StepLines, step)
+	if not ok then ok, text = pcall(StepLines, step) end
+	return ok and text or ""
+end
+
 -- Lines whose text changes while playing (kill counts, items, xp, quest names).
 local LIVE = { complete = true, collect = true, xp = true, accept = true, turnin = true }
 
@@ -1147,7 +1154,7 @@ local function BuildList(g, width)
 	for i, s in ipairs(g.steps) do
 		-- Like RestedXP's step list: steps tagged "#optional" are not listed
 		-- (they still count in the numbering and show above the current step).
-		local text = s.optional and "" or StepLines(s)
+		local text = s.optional and "" or SafeLines(s)
 		if text ~= "" then
 			rowCount = rowCount + 1
 			local r = GetListRow(rowCount)
@@ -1172,7 +1179,7 @@ local function RefreshLiveRows(width)
 	for i = 1, rowCount do
 		local r = rows[i]
 		if r.live and r.index >= cur - LIVE_BEFORE and r.index <= cur + LIVE_AHEAD then
-			local text = StepLines(r.step)
+			local text = SafeLines(r.step)
 			if text ~= r.shownText then
 				r.shownText = text
 				r.text:SetText(text)
@@ -1218,7 +1225,7 @@ function FR:LiveLayoutBoxes(width)
 	for i = 1, boxUsed do
 		local box = boxes[i]
 		local h
-		if box.step then h = FillBox(box, box.step, width, box.isCurrent)
+		if box.step then h = select(2, FR:TryStep(box.step, FillBox, box, box.step, width, box.isCurrent))
 		elseif box.message then h = FillMessage(box, box.message, width) end
 		if h then
 			box:SetScript("OnUpdate", nil)
@@ -1257,6 +1264,30 @@ if C_Timer and C_Timer.NewTicker then
 	C_Timer.NewTicker(30, function()
 		if ForeverRouteDB then main.footText:SetText(FooterText()) end
 	end)
+end
+
+-- An extra card (talent line, notice, prompt): if it fails, it is left out and the window goes on.
+local function ExtraBox(label, build, ...)
+	local used = boxUsed
+	local ok, box = FR.Safe(label, build, ...)
+	if ok then return box end
+	boxUsed = used
+end
+
+local function TalentBox(line)
+	local box = MessageBox(line)
+	box.talentLine = true
+	box:EnableMouse(true)
+	return box
+end
+
+local function UpdateArrow(self, active)
+	local wpElement, wpStep = self:ChooseWaypoint(active)
+	if wpElement then
+		self:SetWaypoint(wpElement.wp, StepTitle(wpStep, wpElement), wpStep, wpElement)
+	else
+		self:ClearWaypoint()
+	end
 end
 
 function FR:UpdateUI()
@@ -1298,8 +1329,9 @@ function FR:UpdateUI()
 			local s = active[n]
 			local box = GetBox()
 			box.step, box.isCurrent, box.message = s, (s == current), nil
-			local h = FillBox(box, s, W, s == current)
-			if box.used > 0 then
+			local ok, h = self:TryStep(s, FillBox, box, s, W, s == current)
+			if not ok then ok, h = pcall(FillBox, box, s, W, s == current) end   -- now the error line
+			if ok and box.used > 0 then
 				SetBoxHeight(box, h)
 				shown[#shown + 1] = box
 			else
@@ -1311,32 +1343,29 @@ function FR:UpdateUI()
 		-- A talent point to spend and where it goes (Talents.lua), right above the current step. Click: the talent window.
 		local talentLine = self.Talents and self.Talents.GuideLine and self.Talents.GuideLine()
 		if talentLine then
-			local tbox = MessageBox(talentLine)
-			tbox.talentLine = true
-			tbox:EnableMouse(true)
-			table.insert(shown, math.min(2, #shown + 1), tbox)
+			local tbox = ExtraBox("talent line", TalentBox, talentLine)
+			if tbox then table.insert(shown, math.min(2, #shown + 1), tbox) end
 		end
 
 		-- Steps the guide passed on its own (already done in the game): said above the steps, with a way back.
 		local notice = self.ActivePassNotice and self:ActivePassNotice()
-		if notice then shown[#shown + 1] = NoticeBox(notice) end
+		if notice then shown[#shown + 1] = ExtraBox("passed-steps notice", NoticeBox, notice) end
 
 		-- A step stuck on a quest you do not have: create a route to it, or skip it (MissingQuest.lua).
 		local prompt = self.prompt
 		if prompt and prompt.step == current then
-			shown[#shown + 1] = PromptBox(FR:PromptText(prompt), FR:MissingQuestButtons(prompt))
+			shown[#shown + 1] = ExtraBox("missing quest card", function()
+				return PromptBox(FR:PromptText(prompt), FR:MissingQuestButtons(prompt))
+			end)
 		else
 			-- A suggestion that adapts the route (Adapt.lua): the missing-quest card goes first.
 			local sug = self.suggestion
-			if sug and sug.step == current then shown[#shown + 1] = PromptBox(sug.text, sug.buttons) end
+			if sug and sug.step == current then
+				shown[#shown + 1] = ExtraBox("suggestion card", PromptBox, sug.text, sug.buttons)
+			end
 		end
 
-		local wpElement, wpStep = self:ChooseWaypoint(active)
-		if wpElement then
-			self:SetWaypoint(wpElement.wp, StepTitle(wpStep, wpElement), wpStep, wpElement)
-		else
-			self:ClearWaypoint()
-		end
+		if not FR.Safe("arrow", UpdateArrow, self, active) then self:ClearWaypoint() end
 
 		if showList then
 			local listW = ListWidth()
@@ -1377,8 +1406,8 @@ function FR:UpdateUI()
 		end
 		below = box
 	end
-	if self.UpdateActiveFrames then self:UpdateActiveFrames() end
-	if self.RefreshMapPins then self:RefreshMapPins() end
+	if self.UpdateActiveFrames then FR.Safe("target buttons", self.UpdateActiveFrames, self) end
+	if self.RefreshMapPins then FR.Safe("map pins", self.RefreshMapPins, self) end
 end
 
 function FR:SetShown(show)
@@ -1828,7 +1857,7 @@ FR.perf = { n = 0, total = 0, max = 0, last = 0 }
 local rawUpdateUI = FR.UpdateUI
 function FR:UpdateUI(...)
 	local start = debugprofilestop and debugprofilestop()
-	rawUpdateUI(self, ...)
+	FR.Safe("window", rawUpdateUI, self, ...)
 	if start then
 		local dt = debugprofilestop() - start
 		local p = self.perf

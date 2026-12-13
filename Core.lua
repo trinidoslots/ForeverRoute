@@ -213,6 +213,16 @@ end
 -- error is written to the chat once (the game's error window may be off) and to the error log.
 -- Returns true plus the results of func, or false.
 local reportedErrors = {}
+-- Writes an error to the log, and to the chat once per kind.
+function FR.ReportError(label, text)
+	text = tostring(text)
+	pcall(LogError, "ForeverRoute " .. label .. ": " .. text)
+	local first = text:match("^[^\n]*") or text
+	if not reportedErrors[label .. first] then
+		reportedErrors[label .. first] = true
+		FR:Print("|cffff5555" .. label .. " failed:|r " .. first .. "  (/fr errors)")
+	end
+end
 function FR.Safe(label, func, ...)
 	local n, args = select("#", ...), { ... }
 	local results = { xpcall(function() return func(unpack(args, 1, n)) end, function(err)
@@ -224,13 +234,7 @@ function FR.Safe(label, func, ...)
 		return text
 	end) }
 	if results[1] then return true, unpack(results, 2, table.maxn and table.maxn(results) or #results) end
-	local text = tostring(results[2])
-	pcall(LogError, "ForeverRoute " .. label .. ": " .. text)
-	local first = text:match("^[^\n]*") or text
-	if not reportedErrors[label .. first] then
-		reportedErrors[label .. first] = true
-		FR:Print("|cffff5555" .. label .. " failed:|r " .. first .. "  (/fr errors)")
-	end
+	FR.ReportError(label, results[2])
 	return false
 end
 

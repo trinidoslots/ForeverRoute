@@ -115,7 +115,9 @@ local function OnLogin()
 	Step("options", function() FR:RegisterOptions() end)
 	Step("conditions", function() FR:RefreshConditionEnv() end)
 
-	Step("guide", function()
+	local db = ForeverRouteCharDB
+	local keepGuide, keepStep, keepKey = db.guide, db.step, db.stepKey
+	local opened = Step("guide", function()
 		local saved = ForeverRouteCharDB.guide
 		-- A saved guide of the other kind (leveling / farming) is not opened.
 		local savedGuide = saved and FR.guidesByTitle[saved]
@@ -136,6 +138,14 @@ local function OnLogin()
 		end
 		if FR:Get("hidden") then FR.frame:Hide() end
 	end)
+	-- The saved guide could not be opened: show the suggested one, but keep the saved place for the next login.
+	if not opened and not FR.current then
+		Step("suggested guide", function()
+			local suggested = FR:FindSuggestedGuide()
+			if suggested then FR:SetGuide(suggested, 1) end
+		end)
+		db.guide, db.step, db.stepKey = keepGuide, keepStep, keepKey
+	end
 	Step("minimap button", function() FR:UpdateMinimapButton() end)
 
 	for _, e in ipairs(PROGRESS) do Register(e) end
@@ -169,8 +179,7 @@ local function OnLogin()
 	FR:Print(string.format(FR.L["v%s loaded, %d guides. Type %s for commands."], FR.version, #FR.guides, "|cffffd100/fr help|r"))
 end
 
-ev:RegisterEvent("PLAYER_LOGIN")
-ev:SetScript("OnEvent", function(_, event, ...)
+local function HandleEvent(event, ...)
 	local arg1 = ...
 	if event == "PLAYER_LOGIN" then
 		OnLogin()
@@ -224,6 +233,12 @@ ev:SetScript("OnEvent", function(_, event, ...)
 		FR:InvalidateQuestLog()
 	end
 	FR:QueueRefresh()
+end
+
+ev:RegisterEvent("PLAYER_LOGIN")
+ev:SetScript("OnEvent", function(_, event, ...)
+	-- An error while handling an event must not stop the guide from updating.
+	if not FR.Safe("event " .. event, HandleEvent, event, ...) then FR:QueueRefresh() end
 end)
 
 -- Slash commands ---------------------------------------------------------------------
@@ -287,6 +302,8 @@ SlashCmdList.FOREVERROUTE = function(msg)
 		FR:PrintJunk()
 	elseif cmd == "dump" then
 		FR:DumpStep()
+	elseif cmd == "debug" then
+		if (msg or ""):lower():match("^%S+%s+(%S+)") == "breakstep" then FR:DebugBreakStep() end
 	elseif cmd == "dungeons" then
 		FR:PrintDungeons()
 	elseif cmd == "plates" or cmd == "nameplates" then

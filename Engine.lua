@@ -830,6 +830,28 @@ end
 -- down the guide does not tick early, and a line you unticked by hand stays unticked.
 local LATCH_BACK = 80   -- how many steps back side steps are looked at
 
+local function LatchStep(self, step, ghost)
+	for _, e in ipairs(step.elements) do
+		if not e.cond and not self:IsMarked(step, e) and not self:IsUnticked(step, e) then
+			if e.kind == "zone" or e.kind == "subzone" then
+				local here
+				if e.kind == "zone" then
+					here = InZone(e.mapID)
+				else
+					local name = AreaName(e.area)
+					here = name ~= nil and FR.SafeText(GetSubZoneText) == name
+				end
+				if here then self:SetMarked(step, e, true) end
+			elseif e.kind == "goto" and e.arrive and e.wp and e.wp.radius and not ghost and self:Get("autoArrive") then
+				if self:ResolveWaypoint(e.wp) then
+					local dist = self:GetWaypointVector({ wx = e.wp.north, wy = e.wp.west, cont = e.wp.instance })
+					if dist and dist <= e.wp.radius then self:OnArrive(step, e) end
+				end
+			end
+		end
+	end
+end
+
 local function LatchAreas(self)
 	local g = self.current
 	if not (g and g.steps) then return end
@@ -842,26 +864,63 @@ local function LatchAreas(self)
 	if g.steps[cur] then list[#list + 1] = g.steps[cur] end
 	local ghost = UnitIsGhost and UnitIsGhost("player")
 	for _, step in ipairs(list) do
-		for _, e in ipairs(step.elements) do
-			if not e.cond and not self:IsMarked(step, e) and not self:IsUnticked(step, e) then
-				if e.kind == "zone" or e.kind == "subzone" then
-					local here
-					if e.kind == "zone" then
-						here = InZone(e.mapID)
-					else
-						local name = AreaName(e.area)
-						here = name ~= nil and FR.SafeText(GetSubZoneText) == name
-					end
-					if here then self:SetMarked(step, e, true) end
-				elseif e.kind == "goto" and e.arrive and e.wp and e.wp.radius and not ghost and self:Get("autoArrive") then
-					if self:ResolveWaypoint(e.wp) then
-						local dist = self:GetWaypointVector({ wx = e.wp.north, wy = e.wp.west, cont = e.wp.instance })
-						if dist and dist <= e.wp.radius then self:OnArrive(step, e) end
-					end
-				end
-			end
-		end
+		self:TryStep(step, LatchStep, self, step, ghost)
 	end
+end
+
+-- Crash guard -----------------------------------------------------------------------------
+-- One broken step must not freeze the guide. A step whose check or drawing raises an error is
+-- replaced, for this session, by a single line that says so. It never counts as done, so it is
+-- not passed for you: press Next. Only the parsed step in memory changes; /reload reads it again.
+FR.brokenSteps = setmetatable({}, { __mode = "k" })
+
+function FR:BreakStep(step, err)
+	if not step or self.brokenSteps[step] then return end
+	self.brokenSteps[step] = true
+	self.unavail[step] = nil
+	step.elements = { { idx = 0, textOnly = true,
+		text = "|cffff5555" .. FR.L["This step has an error. Press Next to go on, /fr errors shows it."] .. "|r" } }
+	step.level, step.empty, step.blank = nil, nil, nil
+	self.listDirty = true
+	FR.ReportError("step " .. tostring(step.idx), err)
+	self:QueueRefresh()
+end
+
+-- Runs func(...) for one step. An error marks the step as broken; returns false then.
+function FR:TryStep(step, func, ...)
+	local ok, a, b = pcall(func, ...)
+	if ok then return true, a, b end
+	self:BreakStep(step, a)
+	return false
+end
+
+-- "/fr debug breakstep": makes the current step raise an error, to see that the guard holds.
+function FR:DebugBreakStep()
+	local step = self:GetStep()
+	if not step or self.brokenSteps[step] then return end
+	local bomb = setmetatable({}, { __index = function() error("test error (/fr debug breakstep)") end })
+	local elements = { bomb }
+	for _, e in ipairs(step.elements) do elements[#elements + 1] = e end
+	step.elements = elements
+	self:Print("test: step " .. tostring(step.idx) .. " now raises an error. /reload puts it back.")
+	self:QueueRefresh()
+end
+
+local rawSkipped, rawDone, rawReason = FR.IsStepSkipped, FR.IsStepDone, FR.FinishReason
+
+function FR:IsStepSkipped(step, depth)
+	local ok, r = self:TryStep(step, rawSkipped, self, step, depth)
+	return ok and r or false
+end
+
+function FR:IsStepDone(step)
+	local ok, r = self:TryStep(step, rawDone, self, step)
+	return ok and r or false
+end
+
+function FR:FinishReason(step)
+	local ok, r = self:TryStep(step, rawReason, self, step)
+	return ok and r or "error"
 end
 
 -- Navigation -----------------------------------------------------------------------------
@@ -1309,8 +1368,8 @@ end
 function FR:Refresh()
 	if self.peek and self.peek.guide ~= self.current then self.peek = nil end
 	if self.current then LatchAreas(self) end
-	if self.UpdateMissingQuest then self:UpdateMissingQuest() end
-	if self.UpdateSuggestions then self:UpdateSuggestions() end
+	if self.UpdateMissingQuest then FR.Safe("missing quest check", self.UpdateMissingQuest, self) end
+	if self.UpdateSuggestions then FR.Safe("suggestions", self.UpdateSuggestions, self) end
 	if self.current and self:Get("autoAdvance") then
 		local step = self:GetStep()
 		local finished = step and self:IsStepFinished(step)
@@ -1332,7 +1391,7 @@ function FR:Refresh()
 						local hold = self.replaying and ReplayHold(step) or Hold()
 						self.doneSeen[step] = GetTime() + hold
 						self:UpdateUI()
-						C_Timer.After(hold + 0.05, function() FR:Refresh() end)
+						C_Timer.After(hold + 0.05, function() FR.Safe("refresh", FR.Refresh, FR) end)
 						return
 					elseif GetTime() < t then
 						self:UpdateUI()
@@ -1353,9 +1412,9 @@ function FR:QueueRefresh()
 	pending = true
 	C_Timer.After(0.2, function()
 		pending = false
-		FR:InvalidateQuestLog()
-		FR:RefreshConditionEnv()
-		FR:Refresh()
+		FR.Safe("quest log", FR.InvalidateQuestLog, FR)
+		FR.Safe("conditions", FR.RefreshConditionEnv, FR)
+		FR.Safe("refresh", FR.Refresh, FR)
 	end)
 end
 
