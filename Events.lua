@@ -88,7 +88,7 @@ end
 local ev = CreateFrame("Frame")
 
 -- Unknown events raise an error on some clients, so register defensively.
-local function Register(event) pcall(ev.RegisterEvent, ev, event) end
+local function Register(event) return (pcall(ev.RegisterEvent, ev, event)) end
 
 -- Vendors and trainers count as visited when their window is closed again (like
 -- RestedXP): note whom the window was opened for, finish the line on closing.
@@ -149,7 +149,8 @@ local function OnLogin()
 	end
 	Step("minimap button", function() FR:UpdateMinimapButton() end)
 
-	for _, e in ipairs(PROGRESS) do Register(e) end
+	local known = {}
+	for _, e in ipairs(PROGRESS) do known[e] = Register(e) end
 	Register("PLAYER_ENTERING_WORLD")   -- the error log goes in front of handlers other addons set
 	Register("NEW_TAXI_PATH")
 	for e in pairs(INTERACT) do Register(e) end
@@ -168,13 +169,10 @@ local function OnLogin()
 		end)
 	end
 
-	-- Turn-ins on clients without QUEST_TURNED_IN.
-	if hooksecurefunc and GetQuestReward then
-		hooksecurefunc("GetQuestReward", function()
-			local id = GetQuestID and GetQuestID()
-			if id and id > 0 then FR.turnedIn[id] = true end
-			FR:QueueRefresh()
-		end)
+	-- Turn-ins on clients without QUEST_TURNED_IN. With the event only the event counts: pressing the button can
+	-- still fail (full bags).
+	if not known.QUEST_TURNED_IN and hooksecurefunc and GetQuestReward then
+		hooksecurefunc("GetQuestReward", function() FR:QuestTurnedIn(GetQuestID and GetQuestID()) end)
 	end
 
 	FR:Print(string.format(FR.L["v%s loaded, %d guides. Type %s for commands."], FR.version, #FR.guides, "|cffffd100/fr help|r"))
@@ -228,11 +226,11 @@ local function HandleEvent(event, ...)
 		FR:MarkKind("fly")
 	end
 	if event == "PLAYER_DEAD" then FR:MarkKind("deathskip") end
-	if event == "QUEST_TURNED_IN" and arg1 then FR.turnedIn[arg1] = true end
 	if event == "UNIT_QUEST_LOG_CHANGED" and arg1 ~= "player" then return end
 	if event == "QUEST_ACCEPTED" or event == "QUEST_TURNED_IN" or event == "QUEST_REMOVED" then
 		FR:InvalidateQuestLog()
 	end
+	if event == "QUEST_TURNED_IN" and arg1 then FR:QuestTurnedIn(arg1) end
 	FR:QueueRefresh()
 end
 

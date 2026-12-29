@@ -6,7 +6,7 @@ local FR = ns.FR
 -- Scanned directly instead of relying only on C_QuestLog, because not every
 -- client build ships every C_QuestLog function.
 
-local questLog = {}      -- [questID] = { index = n, complete = bool, title = s }
+local questLog = {}      -- [questID] = { complete = bool, title = s, index = n (old quest log functions only), hidden = bool }
 local logDirty = true
 
 -- Objectives are read from the game once per frame and quest: one window update
@@ -23,19 +23,20 @@ local function ScanQuestLog()
 	if not logDirty then return end
 	logDirty = false
 	for k in pairs(questLog) do questLog[k] = nil end
-	if GetQuestLogTitle and GetNumQuestLogEntries then
-		for i = 1, GetNumQuestLogEntries() or 0 do
-			local title, _, _, isHeader, _, isComplete, _, questID = GetQuestLogTitle(i)
-			if not isHeader and questID and questID > 0 then
-				questLog[questID] = { index = i, complete = (isComplete == 1 or isComplete == true), title = title }
-			end
-		end
-	elseif C_QuestLog and C_QuestLog.GetNumQuestLogEntries and C_QuestLog.GetInfo then
+	-- C_QuestLog first (like RestedXP on this client): it also lists the quests under a collapsed header.
+	if C_QuestLog and C_QuestLog.GetNumQuestLogEntries and C_QuestLog.GetInfo then
 		for i = 1, C_QuestLog.GetNumQuestLogEntries() or 0 do
 			local info = C_QuestLog.GetInfo(i)
 			if info and not info.isHeader and info.questID and info.questID > 0 then
 				local complete = C_QuestLog.IsComplete and C_QuestLog.IsComplete(info.questID)
-				questLog[info.questID] = { index = i, complete = complete and true or false, title = info.title }
+				questLog[info.questID] = { complete = complete and true or false, title = info.title, hidden = info.isHidden }
+			end
+		end
+	elseif GetQuestLogTitle and GetNumQuestLogEntries then
+		for i = 1, GetNumQuestLogEntries() or 0 do
+			local title, _, _, isHeader, _, isComplete, _, questID = GetQuestLogTitle(i)
+			if not isHeader and questID and questID > 0 then
+				questLog[questID] = { index = i, complete = (isComplete == 1 or isComplete == true), title = title }
 			end
 		end
 	end
@@ -55,24 +56,43 @@ FR.IsOnQuest = IsOnQuest
 function FR.LoggedQuests()
 	ScanQuestLog()
 	local list = {}
-	for id, q in pairs(questLog) do list[#list + 1] = { id = id, title = q.title, complete = q.complete } end
+	for id, q in pairs(questLog) do   -- (the game keeps hidden helper quests in the log: not something to show)
+		if not q.hidden then list[#list + 1] = { id = id, title = q.title, complete = q.complete } end
+	end
 	table.sort(list, function(x, y) return x.id < y.id end)
 	return list
 end
 
+-- [questID] = time it was handed in. The game's own record can be a moment late, so a quest counts as handed in
+-- for TURNIN_MEMORY seconds; then only the record counts. (Repeatable quests are never in it: remembered for
+-- good, one turn-in would finish every later step with the same quest.)
+local TURNIN_MEMORY = 5
 local turnedIn = {}
-FR.turnedIn = turnedIn
 
-local function IsCompleted(id)
+-- What the game's record says.
+local function IsFlagged(id)
 	if not id then return false end
-	if turnedIn[id] then return true end
 	if C_QuestLog and C_QuestLog.IsQuestFlaggedCompleted then
 		return C_QuestLog.IsQuestFlaggedCompleted(id) and true or false
 	end
 	if IsQuestFlaggedCompleted then return IsQuestFlaggedCompleted(id) and true or false end
 	return false
 end
+FR.IsQuestFlagged = IsFlagged
+
+local function IsCompleted(id)
+	if not id then return false end
+	if IsFlagged(id) then return true end
+	local at = turnedIn[id]
+	return at ~= nil and GetTime() - at < TURNIN_MEMORY
+end
 FR.IsQuestCompleted = IsCompleted
+
+function FR.NoteTurnIn(id)
+	turnedIn[id] = GetTime()
+	-- look again once only the record counts
+	C_Timer.After(TURNIN_MEMORY + 0.1, function() FR:QueueRefresh() end)
+end
 
 -- In the log and all objectives finished.
 local function IsReadyToTurnIn(id)
@@ -105,13 +125,19 @@ local function Objectives(id)
 	end
 	ScanQuestLog()
 	local q = questLog[id]
-	if q and GetQuestLogLeaderBoard and GetNumQuestLeaderBoards then
+	if q and q.index and GetQuestLogLeaderBoard and GetNumQuestLeaderBoards then
 		for i = 1, GetNumQuestLeaderBoards(q.index) or 0 do
 			local text, _, finished = GetQuestLogLeaderBoard(i, q.index)
 			if text then list[#list + 1] = { text = text, finished = finished and true or false } end
 		end
 	end
 	return list
+end
+
+-- A quest in the log with nothing to do but hand it in ("take this letter to ..."): the game does not report
+-- it as complete in an NPC's quest list.
+function FR.QuestWithoutObjectives(id)
+	return id ~= nil and IsOnQuest(id) and #Objectives(id) == 0
 end
 
 -- The guides name an objective by its number (.complete 370,1), but the game

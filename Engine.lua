@@ -291,7 +291,8 @@ function FR:GameState(step, e)
 		return false, true
 	end
 	if k == "turnin" then
-		if FR.IsQuestCompleted(e.qid) then return true, true end
+		-- (the game's record only: the line of the step you handed it in at is ticked by FR:QuestTurnedIn)
+		if FR.IsQuestFlagged(e.qid) then return true, true end
 		-- ".turnin -id": nothing to hand in when the quest is not in the log.
 		if e.skipIfMissing and not FR.IsOnQuest(e.qid) then return true, true end
 		if e.skipIfIncomplete and not FR.IsQuestReady(e.qid) then return true, true end
@@ -1503,6 +1504,24 @@ function FR:MarkKind(kind, spellID)
 		end
 	end
 	if changed then self:QueueRefresh() end
+end
+
+-- The game says quest `id` was handed in: the lines of that quest in the steps on screen are done. They are
+-- ticked, because the game keeps no record of repeatable quests.
+function FR:QuestTurnedIn(id)
+	if not id or id <= 0 then return end
+	FR.NoteTurnIn(id)
+	for _, step in ipairs(self:GetActiveSteps()) do
+		for _, e in ipairs(step.elements) do
+			local k = e.kind
+			local mine = e.qid == id
+			for _, q in ipairs(k == "accept" and e.qids or {}) do mine = mine or q == id end   -- ".acceptmultiple"
+			if mine and not e.cond and (k == "accept" or k == "turnin" or k == "complete" or (k == "collect" and not e.ignoreTurnIn)) then
+				self:SetMarked(step, e, true)
+			end
+		end
+	end
+	self:QueueRefresh()
 end
 
 -- Reached a waypoint. Path points only move the arrow on; arrival elements

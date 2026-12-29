@@ -321,3 +321,65 @@ test(".turnin -quest,1 is passed while the quest is not complete", function()
 	Open("step\n.turnin -2930,1 >> Turn in" .. STOP)
 	At(1, "complete")
 end)
+
+-- 4. Quest tracking ----------------------------------------------------------------------------------------------------------
+
+test("a turn-in counts when the game confirms it, not when the button is pressed", function()
+	W.quests[100] = { title = "Q", complete = true }
+	Open("step\n.turnin 100 >> Turn in\nstep\n+Next")
+	W.questID = 100
+	GetQuestReward(1)   -- bags full: nothing happens after this
+	At(1, "button only")
+	W.quests[100], W.completed[100] = nil, true
+	Fire("QUEST_TURNED_IN", 100) At(2, "confirmed")
+end)
+
+test("a repeatable turn-in finishes its own step, not the later ones", function()
+	W.quests[100] = { title = "Again", complete = true }
+	Open("step\n.accept 100 >> Accept\n.turnin 100 >> Turn in\nstep\n+Between\nstep\n.turnin 100 >> Turn in again\nstep\n+Next")
+	At(1)
+	W.quests[100] = nil   -- the game keeps no record of it
+	Fire("QUEST_TURNED_IN", 100) At(2)
+	FR:NextStep() Tick(10)
+	Fire("BAG_UPDATE_DELAYED") At(3, "second turn-in")
+	W.quests[100] = { title = "Again", complete = true }
+	Fire("QUEST_ACCEPTED", 100) At(3)
+	W.quests[100] = nil
+	Fire("QUEST_TURNED_IN", 100) At(4)
+end)
+
+test("two repeatable turn-ins in a row need two turn-ins", function()
+	W.quests[100] = { title = "Again", complete = true }
+	Open("step\n.turnin 100 >> Turn in\nstep\n.turnin 100 >> Turn in again\nstep\n+Next")
+	Fire("QUEST_TURNED_IN", 100) At(2)
+	Fire("QUEST_TURNED_IN", 100) At(3)
+end)
+
+test("a quest without objectives is handed in", function()
+	W.quests[100] = { title = "A letter", complete = false, objectives = {} }
+	W.quests[101] = { title = "Boars", complete = false, objectives = { { text = "Boar slain: 0/3", finished = false } } }
+	Open("step\n.turnin 101 >> Turn in\n.turnin 100 >> Turn in" .. STOP)
+	W.active = { { questID = 101, title = "Boars", isComplete = false }, { questID = 100, title = "A letter", isComplete = false } }
+	Talk("GOSSIP_SHOW")
+	eq("letter", Called("SelectActiveQuest", 100), true)
+	eq("boars", Called("SelectActiveQuest", 101), false)
+end)
+
+test("quests that are only listed by title are found", function()
+	W.quests[100] = { title = "Q", complete = true }
+	Open("step\n.turnin 100 >> Turn in" .. STOP)
+	W.active = { { title = "Q", isComplete = true } }
+	Talk("GOSSIP_SHOW")
+	eq("selected by its id", Called("SelectActiveQuest", 100), true)
+end)
+
+test("quests under a collapsed header are in the log", function()
+	-- the old functions leave them out
+	function GetNumQuestLogEntries() return 1 end
+	function GetQuestLogTitle() return "Durotar", 0, nil, true, true end
+	W.quests[100] = { title = "Q", complete = true }
+	FR:InvalidateQuestLog()
+	local n = 0
+	for _, q in ipairs(FR.LoggedQuests()) do if q.id == 100 and q.complete then n = n + 1 end end
+	eq("listed", n, 1)
+end)

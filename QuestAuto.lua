@@ -243,24 +243,27 @@ function handlers.GOSSIP_SHOW()
 	end
 	if SelectGossip() then return end
 	local accept, turnin = Wanted()
+	local plain   -- a wanted quest without objectives: the list does not call it complete (like RestedXP: tried last)
 	if Enabled("autoTurnin") and G.GetActiveQuests then
 		for _, q in ipairs(G.GetActiveQuests() or {}) do
-			if q.isComplete and Match(q.questID, q.title, turnin) then
-				local id = q.questID
+			local id = Match(q.questID, q.title, turnin)
+			if id and q.isComplete then
 				Spaced(function() G.SelectActiveQuest(id) end)
 				return
 			end
+			if id and not plain and FR.QuestWithoutObjectives(id) then plain = id end
 		end
 	end
 	if Enabled("autoAccept") and G.GetAvailableQuests then
 		for _, q in ipairs(G.GetAvailableQuests() or {}) do
-			if Match(q.questID, q.title, accept) then
-				local id = q.questID
+			local id = Match(q.questID, q.title, accept)
+			if id then
 				Spaced(function() G.SelectAvailableQuest(id) end)
 				return
 			end
 		end
 	end
+	if plain then Spaced(function() G.SelectActiveQuest(plain) end) end
 end
 
 -- NPC without gossip that offers several quests.
@@ -276,14 +279,17 @@ function handlers.QUEST_GREETING()
 		RecordOffers(offers)
 	end
 	local accept, turnin = Wanted()
+	local plain   -- as in GOSSIP_SHOW
 	if Enabled("autoTurnin") and GetNumActiveQuests then
 		for i = 1, GetNumActiveQuests() do
 			local title, done = GetActiveTitle(i)
 			local id = GetActiveQuestID and GetActiveQuestID(i)
-			if done ~= false and Match(id, title, turnin) then
+			local qid = Match(id, title, turnin)
+			if qid and done ~= false then
 				Spaced(function() SelectActiveQuest(i) end)
 				return
 			end
+			if qid and not plain and FR.QuestWithoutObjectives(qid) then plain = i end
 		end
 	end
 	if Enabled("autoAccept") and GetNumAvailableQuests then
@@ -296,6 +302,7 @@ function handlers.QUEST_GREETING()
 			end
 		end
 	end
+	if plain then Spaced(function() SelectActiveQuest(plain) end) end
 end
 
 -- Availability may have changed: what the NPCs did not offer before is asked again.
