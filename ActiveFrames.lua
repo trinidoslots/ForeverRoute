@@ -65,10 +65,7 @@ local function ItemIcon(id)
 end
 
 local function ItemCooldown(id)
-	local f = (C_Container and C_Container.GetItemCooldown) or GetItemCooldown
-	if not f then return 0, 0 end
-	local ok, start, duration = pcall(f, id)
-	if not ok then return 0, 0 end
+	local start, duration = FR.Cooldown("item", id)
 	return start or 0, duration or 0
 end
 

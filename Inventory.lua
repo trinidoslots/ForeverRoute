@@ -57,7 +57,7 @@ function FR.IsJunk(id, bag, slot)
 	local pile = Pile()
 	local marked = pile and pile[id]
 	if marked ~= nil then return marked and true or false end
-	local _, _, quality = GetItemInfo(id)
+	local _, _, quality = FR.ItemInfo(id)
 	return quality == POOR and not exceptions[id]
 end
 
@@ -97,7 +97,7 @@ function FR:PrintJunk()
 			local id = Bag.ItemID(bag, slot)
 			if id and FR.IsJunk(id, bag, slot) then
 				local count = Bag.ItemInfo(bag, slot) or 1
-				local price = select(11, GetItemInfo(id))
+				local price = select(11, FR.ItemInfo(id))
 				items = items + count
 				if type(price) == "number" then value = value + price * count end
 			end
@@ -255,7 +255,7 @@ local function SellStep()
 			local key = bag .. ":" .. slot
 			if id and (sellTries[key] or 0) < 3 and FR.IsJunk(id, bag, slot) then
 				local count, locked, quality = Bag.ItemInfo(bag, slot)
-				local price = select(11, GetItemInfo(id))
+				local price = select(11, FR.ItemInfo(id))
 				if not locked and type(price) == "number" and price > 0 then
 					local value = price * (count or 1)
 					quality = quality or 0
@@ -307,7 +307,7 @@ local function DiscardStep()
 				local id = Bag.ItemID(bag, slot)
 				if id and FR.IsJunk(id, bag, slot) then
 					local count, locked = Bag.ItemInfo(bag, slot)
-					local _, _, _, _, _, _, _, stackMax, _, _, price = GetItemInfo(id)
+					local _, _, _, _, _, _, _, stackMax, _, _, price = FR.ItemInfo(id)
 					local value = ((stackMax or 1) + (count or 1)) * (price or 0) / 2
 					if not locked and (not best or value < bestValue) then
 						best, bestValue = { bag = bag, slot = slot, id = id, count = count or 1 }, value

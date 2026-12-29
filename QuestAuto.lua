@@ -98,8 +98,7 @@ local function Spaced(fn)
 	C_Timer.After(at - now, function()
 		if mine ~= dialogToken or not FR.dialogOpen then return end
 		if IsShiftKeyDown and IsShiftKeyDown() then return end
-		local ok, err = pcall(fn)
-		if not ok and FR.debug then FR:Print(tostring(err)) end
+		FR.Safe("quest action", fn)
 	end)
 end
 
@@ -365,6 +364,5 @@ ev:SetScript("OnEvent", function(_, event)
 	if not FR.current then return end
 	-- The quest log may be a moment behind; read it fresh.
 	if FR.InvalidateQuestLog then FR:InvalidateQuestLog() end
-	local ok, err = pcall(handlers[event])
-	if not ok and FR.debug then FR:Print(tostring(err)) end
+	FR.Safe("quest " .. event, handlers[event])
 end)

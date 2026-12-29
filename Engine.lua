@@ -304,7 +304,10 @@ function FR:GameState(step, e)
 	if k == "manual" and UsedItemEquipped(step) then return true, true end
 	if k == "blasted" then local _, done = FR.BlastedNeeds(); return done, true end
 	if k == "reputation" then return ReputationMet(e) == true, true end
-	if k == "aura" then return FR.HasAura(e.aura, e.unit) ~= e.reverse, true end
+	if k == "aura" then
+		local has = FR.HasAura(e.aura, e.unit)
+		return has ~= nil and has ~= e.reverse, true   -- nil: the game does not say, the line stays open
+	end
 	if k == "xp" then return LevelReached(e), true end
 	if k == "train" then return AnySpellKnown(e.spells), true end
 	if k == "equip" then
@@ -420,7 +423,9 @@ local function CondFails(e)
 	elseif c == "fpmissing" then
 		return not FR.FlightUnusable(e)
 	elseif c == "aura" then
-			return FR.HasAura(e.aura, e.unit) ~= e.reverse
+			local has = FR.HasAura(e.aura, e.unit)
+			if has == nil then return false end   -- the game does not say: the step stays
+			return has ~= e.reverse
 	elseif c == "zoneskip" then
 		local hit = false
 		for _, id in ipairs(e.ids) do if InZone(id) then hit = true end end

@@ -86,11 +86,11 @@ end
 Bag.BankBags = BankBags
 
 local function Name(id)
-	local name = GetItemInfo and GetItemInfo(id)
+	local name = FR.ItemInfo(id)
 	return name or ("item:" .. id)
 end
 local function Link(id)
-	local _, link = GetItemInfo and GetItemInfo(id)
+	local _, link = FR.ItemInfo(id)
 	return link or Name(id)
 end
 Bag.ItemLink = Link

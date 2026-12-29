@@ -21,7 +21,11 @@ FR.API = {
 	GetItemCount = Pick(C_Item and C_Item.GetItemCount, GetItemCount) or function() return 0 end,
 	IsEquippedItem = Pick(C_Item and C_Item.IsEquippedItem, IsEquippedItem),
 	IsSpellKnown = Pick(C_SpellBook and C_SpellBook.IsSpellKnown, IsSpellKnown, IsPlayerSpell),
+	GetItemInfo = Pick(C_Item and C_Item.GetItemInfo, GetItemInfo) or function() end,
+	GetItemStats = Pick(C_Item and C_Item.GetItemStats, GetItemStats),
 }
+-- All values of the game's GetItemInfo (the global is gone on this client); nothing when the item is not known (yet).
+FR.ItemInfo = FR.API.GetItemInfo
 function FR.ItemCount(id)
 	if not id then return 0 end
 	local ok, n = pcall(FR.API.GetItemCount, id)
@@ -50,20 +54,20 @@ function FR.ItemStat(slot, stat)
 	if stat == "QUALITY" then
 		local q = GetInventoryItemQuality and GetInventoryItemQuality("player", slot)
 		if q then return q end
-		local _, _, quality = GetItemInfo(id)
+		local _, _, quality = FR.ItemInfo(id)
 		return quality
 	elseif stat == "LEVEL" then
-		local _, _, _, level = GetItemInfo(id)
+		local _, _, _, level = FR.ItemInfo(id)
 		return level
 	end
 	local link = GetInventoryItemLink and GetInventoryItemLink("player", slot)
-	if not (link and GetItemStats) then return nil end
-	local ok, stats = pcall(GetItemStats, link)
+	if not (link and FR.API.GetItemStats) then return nil end
+	local ok, stats = pcall(FR.API.GetItemStats, link)
 	return ok and stats and stats[stat] or nil
 end
 
--- Start and duration of an item or spell cooldown (nil when unknown).
-function FR.Cooldown(kind, id)
+-- Start and duration of an item or spell cooldown (nil when unknown, also when the game keeps them secret).
+local function ReadCooldown(kind, id)
 	local ok, start, duration
 	if kind == "item" then
 		local f = (C_Container and C_Container.GetItemCooldown) or GetItemCooldown
@@ -82,10 +86,21 @@ function FR.Cooldown(kind, id)
 	if not ok then return nil end
 	return start, duration
 end
+function FR.Cooldown(kind, id)
+	local start, duration = ReadCooldown(kind, id)
+	start, duration = FR.Plain(start), FR.Plain(duration)
+	if start == nil or duration == nil then return nil end
+	return start, duration
+end
 
--- Is the unit under the aura (buff or debuff) with this spell id?
+-- Is the unit under the aura (buff or debuff) with this spell id? nil when the game keeps auras secret
+-- right now (then nobody can tell, and the step has to stay as it is).
 function FR.HasAura(id, unit)
 	unit = unit or "player"
+	if C_Secrets and C_Secrets.ShouldAurasBeSecret then
+		local ok, secret = pcall(C_Secrets.ShouldAurasBeSecret)
+		if ok and secret then return nil end
+	end
 	if C_UnitAuras and C_UnitAuras.GetPlayerAuraBySpellID and unit == "player" then
 		local ok, aura = pcall(C_UnitAuras.GetPlayerAuraBySpellID, id)
 		if ok then return aura ~= nil end
@@ -95,7 +110,7 @@ function FR.HasAura(id, unit)
 			for i = 1, 40 do
 				local ok, name, _, _, _, _, _, _, _, spellId = pcall(f, unit, i)
 				if not ok or not name then break end
-				if spellId == id then return true end
+				if FR.Plain(spellId) == id then return true end
 			end
 		end
 	end
