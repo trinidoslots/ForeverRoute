@@ -214,6 +214,54 @@ function FR.BlastedNeeds()
 	return total, done
 end
 
+-- ".collect" by RestedXP's rule (addon.functions.collect; the flags: Parser.lua, H.collect): items you have, items
+-- needed, done.
+FR.looted = setmetatable({}, { __mode = "k" })   -- [element] = true: its quest item was looted (it may be used up since)
+function FR.CollectState(e)
+	local need, qid, objsDone = e.count or 1, e.qid, false
+	if qid and not e.noObjectives then
+		if e.skill == "item" then
+			need = math.max(0, need - FR.ItemsHad(e.skillStart, e.withBank) * e.per)
+		elseif e.skill then
+			need = math.max(0, need - math.max(0, (FR.SkillRank(e.skill) or 0) - e.skillStart) * e.per)
+		elseif e.subtract then
+			for _, n in ipairs(e.objs) do need = need - (FR.ObjectiveCount(qid, n) or 0) * e.per end
+			need = math.max(0, need)
+		elseif e.untilObjs then
+			objsDone = true
+			for _, n in ipairs(e.objs) do objsDone = objsDone and FR.ObjectiveDone(qid, n) == true end
+		end
+	end
+	need = math.max(math.ceil(need), e.least or 0)
+	local have, banked = 0, 0
+	for _, id in ipairs(e.items or { e.item }) do
+		local n = FR.ItemsHad(id, e.withBank)
+		have = have + ((n == 0 and FR.looted[e]) and 1 or n)
+		if e.ignoreIfNone then banked = banked + FR.ItemCount(id, true) end
+	end
+	if have == 0 and e.ignoreIfNone and (e.ignoreBank or banked == 0) then need = 0 end
+	if qid and ((e.noObjectives and FR.IsOnQuest(qid))
+		or (not e.ignoreTurnIn and (objsDone or FR.IsQuestCompleted(qid) or FR.IsQuestReady(qid)))) then
+		have = need
+	end
+	return math.min(have, need), need, have >= need
+end
+
+-- You looted something (CHAT_MSG_LOOT): a quest item of a line on screen counts as had from now on, also when it is
+-- used up (RestedXP).
+local QUEST_ITEM_CLASS = 12
+function FR:ItemLooted(message, looter)
+	message, looter = FR.Plain(message), FR.Plain(looter)
+	if type(message) ~= "string" or looter ~= UnitName("player") then return end
+	local id = tonumber(message:match("item:(%d+):"))
+	if not id or select(12, FR.API.GetItemInfo(id)) ~= QUEST_ITEM_CLASS then return end
+	for _, step in ipairs(self:GetActiveSteps()) do
+		for _, e in ipairs(step.elements) do
+			if e.kind == "collect" and e.item == id then self.looted[e] = true self:QueueRefresh() end
+		end
+	end
+end
+
 local MARK_KINDS = {
 	manual = true, gossipoption = true, fp = true, fly = true, hs = true, home = true, vendor = true,
 	trainer = true, stable = true, bank = true, deathskip = true, cast = true,
@@ -308,20 +356,8 @@ function FR:GameState(step, e)
 		return false, true
 	end
 	if k == "collect" then
-		if e.qid and not e.ignoreTurnIn and (FR.IsQuestCompleted(e.qid) or FR.IsQuestReady(e.qid)) then
-			return true, true
-		end
-		-- An item that starts the quest: it is gone once you have the quest (Parser.lua, MarkQuestStarters).
-		if e.startsQuest and FR.IsOnQuest(e.qid) then return true, true end
-		-- With RestedXP flag 4: done once the tracked objectives are done.
-		if e.objs then
-			local all = true
-			for _, o in ipairs(e.objs) do
-				if FR.ObjectiveDone(e.qid, o) ~= true then all = false break end
-			end
-			if all then return true, true end
-		end
-		return FR.ItemsHad(e.item) >= (e.count or 1), true
+		local _, _, done = FR.CollectState(e)
+		return done, true
 	end
 	if k == "manual" and UsedItemEquipped(step) then return true, true end
 	if k == "blasted" then local _, done = FR.BlastedNeeds(); return done, true end
@@ -646,7 +682,8 @@ local function DoneSource(self, step, e)
 	elseif k == "complete" then
 		return "objective " .. tostring(e.qid) .. "," .. tostring(e.obj) .. ": done"
 	elseif k == "collect" then
-		return "collect " .. tostring(e.item) .. ": you have it"
+		return "collect " .. tostring(e.item) .. ((FR.ItemsHad(e.item, e.withBank) >= (e.count or 1)) and ": you have it"
+			or (e.noObjectives and FR.IsOnQuest(e.qid)) and ": you have the quest" or ": not needed any more")
 	elseif k == "zone" or k == "subzone" then
 		return k .. ": reached"
 	elseif k == "xp" then
@@ -1035,6 +1072,7 @@ function FR:RestartGuide()
 	local g = self.current
 	if not g then return end
 	self:ClearMarks(g.title)
+	wipe(self.looted)
 	self.returnTo, self.pinnedStep, self.replaying, self.peek = nil, nil, false, nil
 	self.stepIndex = 1
 	self:SkipForward(true)

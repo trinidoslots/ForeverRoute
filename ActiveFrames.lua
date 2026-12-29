@@ -610,6 +610,10 @@ function FR:UpdateActiveFrames()
 					if e.qid and (e.kind == "complete" or e.kind == "collect") and not self:ElementState(step, e) then
 						list[#list + 1] = QuestSpecialItem(e.qid)
 					end
+					-- An item that may start a quest you do not have yet (RestedXP): click it to get the quest.
+					if e.kind == "collect" and e.qid and e.noObjectives and not FR.IsOnQuest(e.qid) then
+						list[#list + 1] = e.item
+					end
 					for _, id in ipairs(list) do
 						if id and not seenItem[id] and FR.ItemCount(id) > 0 then
 							seenItem[id] = true

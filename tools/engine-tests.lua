@@ -171,12 +171,86 @@ test(".collect of an item that starts a quest is done with the quest", function(
 	At(3, "had the quest already")
 end)
 
-test(".collect for a quest you are on waits for the items", function()
+test(".collect with a quest and no objective is done while you have the quest", function()
 	W.quests[756] = { title = "Totem", objectives = { { text = "Claws: 0/6", finished = false } } }
-	Open("step\n.accept 756 >> Accept\nstep\n.collect 4802,6,756 >> Collect 6 claws" .. STOP)
+	Open("step\n.collect 4802,6,756 >> Collect 6 claws" .. STOP)
 	At(2)
+	-- flag 16 does not change that
+	Open("step\n.collect 4802,6,756,0,16 >> Collect 6 claws" .. STOP)
+	At(2, "flag 16")
+end)
+
+test(".collect with an objective or without a quest waits for the items", function()
+	W.quests[756] = { title = "Totem", objectives = { { text = "Claws: 0/6", finished = false } } }
+	Open("step\n.collect 4802,6,756,1 >> Collect 6 claws" .. STOP)
+	At(1)
 	W.bags[4802] = 6
-	Fire("BAG_UPDATE_DELAYED") At(3)
+	Fire("BAG_UPDATE_DELAYED") At(2)
+	Open("step\n.collect 4803,6 >> Collect 6 claws" .. STOP)
+	At(1, "without a quest")
+	Open("step\n.collect 4803,6,756,1 >> Collect 6 claws" .. STOP)
+	At(1)
+	W.quests[756].complete = true
+	Fire("QUEST_LOG_UPDATE") At(2, "quest complete")
+	Open("step\n.collect 4803,6,756,1,16 >> Collect 6 claws" .. STOP)
+	At(1, "flag 16: the quest does not count")
+end)
+
+test(".collect: the skill lowers the amount", function()
+	W.skills = { { "Cooking", 5 } }
+	Open("step\n.collect 769,10,86,1,0x20,cooking" .. STOP)
+	At(1)
+	W.bags[769] = 4
+	Fire("BAG_UPDATE_DELAYED") At(1, "4 of 5")
+	W.skills[1][2] = 6
+	Fire("SKILL_LINES_CHANGED") At(2, "4 of 4")
+	W.skills[1][2] = 50
+	W.bags = {}
+	Open("step\n.collect 769,10,86,1,0x20,cooking" .. STOP)
+	At(2, "none needed")
+	Open("step\n.collect 769,10,86,1,0x20,cooking,1,1,3" .. STOP)
+	At(1, "never below 3")
+end)
+
+test(".collect: quest progress lowers the amount", function()
+	W.quests[905] = { title = "Q", objectives = { { text = "Nest: 1/1", finished = true, numFulfilled = 1 }, { text = "Nest: 0/1", finished = false, numFulfilled = 0 },
+		{ text = "Nest: 0/1", finished = false, numFulfilled = 0 } } }
+	W.bags[5165] = 2
+	Open("step\n.collect 5165,3,905,7,2" .. STOP)
+	At(2, "2 of 2")
+	W.bags[5165] = 1
+	Open("step\n.collect 5165,3,905,7,2" .. STOP)
+	At(1, "1 of 2")
+	local e = FR.current.steps[1].elements[1]
+	local have, need = FR.CollectState(e)
+	eq("have", have, 1) eq("need", need, 2)
+end)
+
+test(".collect: bank, several items, none at all", function()
+	W.bank[10] = 5
+	Open("step\n.collect 10,5,1,1" .. STOP)
+	At(1, "bank not counted")
+	Open("step\n.collect 10,5,1,1,8" .. STOP)
+	At(2, "bank counted")
+	W.bags[11], W.bags[12] = 2, 3
+	Open("step\n.collect 11;12,5" .. STOP)
+	At(2, "two kinds")
+	Open("step\n.collect 13,5,1,1,64" .. STOP)
+	At(2, "none anywhere: nothing to do")
+	W.bank[13] = 1
+	Open("step\n.collect 13,5,1,1,64" .. STOP)
+	At(1, "one in the bank")
+end)
+
+test(".collect: a looted quest item counts after it is used up", function()
+	W.itemInfo[20] = { "Letter", "link", 1, 1, 0, "Quest", "Quest", 1, "", 1, 0, 12 }
+	W.itemInfo[21] = { "Cloth", "link", 1, 1, 0, "Trade", "Cloth", 1, "", 1, 0, 7 }
+	Open("step\n.collect 20,1\nstep\n.collect 21,1" .. STOP)
+	Fire("CHAT_MSG_LOOT", "You receive loot: |Hitem:20::|h", "", "", "", "Someone") At(1, "looted by another player")
+	Fire("CHAT_MSG_LOOT", "You receive loot: |Hitem:20::|h", "", "", "", "Tester") At(2)
+	Fire("CHAT_MSG_LOOT", "You receive loot: |Hitem:21::|h", "", "", "", "Tester") At(2, "not a quest item")
+	Fire("CHAT_MSG_LOOT", Secret(), "", "", "", "Tester") At(2, "secret text")
+	eq("errors", ErrorCount(), 0)
 end)
 
 test(".accept quest,1 is not accepted automatically", function()

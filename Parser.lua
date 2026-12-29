@@ -175,28 +175,46 @@ H.complete = function(a, text)
 	return e
 end
 
--- .collect item,count,questID,objFlags,flags (RestedXP): the line is done
--- when the items are in the bags or the quest has been turned in. objFlags
--- is a bit mask of quest objectives and only counts with flag 4 ("done when
--- these objectives are done"). Flag 1 = no checkbox, 16 = turn-in does not
--- count; a negative flag means "subtract quest progress" (and no checkbox).
+-- .collect item,count,questID,objFlags,flags,arg1,arg2,arg3,arg4 (RestedXP; the rule itself: Engine.lua, CollectState).
+-- The line is done when the items are in the bags, or when the quest is complete or turned in. Without objFlags (a bit
+-- mask of quest objectives) it is also done as soon as you have the quest: the item is one that starts it.
+-- Flags: 1 = no checkbox, 2 = the progress of the objectives lowers the amount (arg1 items per unit), 4 = done when
+-- the objectives are done, 8 = the bank counts, 16 = the quest being complete or turned in does not count, 32 = skill
+-- arg1 lowers the amount (arg2 items per point from rank arg3 on, never below arg4; "item": items with the id arg3),
+-- 64 = nothing to do without any of the items (none in the bank either, unless there is an arg1).
+-- -N = 3 with N items per unit.
 local function HasBit(v, b) return math.floor(v / b) % 2 == 1 end
 
 H.collect = function(a, text)
-	local item = Num(a[1])
-	if not item then return nil end
-	local e = { kind = "collect", item = item, count = Num(a[2]) or 1, qid = Num(a[3]), text = text }
+	local ids = Ids({ a[1] })
+	if not ids[1] then return nil end
+	local e = { kind = "collect", item = ids[1], items = ids, count = Num(a[2]) or 1, qid = Num(a[3]), text = text }
 	local objFlags, flags = Num(a[4]) or 0, Num(a[5]) or 0
-	if flags < 0 then flags = 3 end
+	e.per = 1
+	if flags < 0 then
+		e.per, flags = -flags, 3
+	elseif HasBit(flags, 32) then
+		e.skill = a[6] and Trim(a[6]) or nil
+		e.per, e.skillStart, e.least = Num(a[7]) or 1, Num(a[8]) or 0, Num(a[9]) or 0
+	elseif HasBit(flags, 2) then
+		e.per = Num(a[6]) or 1
+	end
 	e.textOnly = HasBit(flags, 1) or nil
+	e.subtract = HasBit(flags, 2) or nil
+	e.withBank = HasBit(flags, 8) or nil
 	e.ignoreTurnIn = HasBit(flags, 16) or nil
-	e.noObjectives = objFlags == 0 or nil   -- see MarkQuestStarters
-	if e.qid and HasBit(flags, 4) and objFlags > 0 then
+	e.ignoreIfNone = HasBit(flags, 64) or nil
+	e.ignoreBank = e.ignoreIfNone and a[6] ~= nil or nil
+	e.noObjectives = objFlags <= 0 or nil
+	if e.qid and objFlags > 0 then
 		e.objs = {}
-		for n = 1, 12 do
+		for n = 1, 8 do
 			if HasBit(objFlags, 2 ^ (n - 1)) then e.objs[#e.objs + 1] = n end
 		end
-		e.obj = e.objs[1]   -- live text of the first tracked objective
+		if HasBit(flags, 4) then
+			e.untilObjs = true
+			e.obj = e.objs[1]   -- the objective whose count the name plates show
+		end
 	end
 	return e
 end
@@ -742,33 +760,6 @@ local function MarkManual(step)
 	for _, e in ipairs(step.elements) do
 		if not e.cond and not e.hidden and e.textOnly and (e.text or e.comment) and e.kind ~= "manual" then
 			e.manualCheck = true
-		end
-	end
-end
-
--- ".collect item,1,quest" without objective numbers is often an item that starts the quest: using it takes the item
--- away, so having the quest counts as done (RestedXP's rule). RestedXP applies it to every such line; here only where
--- the guide takes the quest in a step together with the item, or after this step. Where you are on the quest already
--- ("collect 6 claws for it") the line waits for the items.
-local function MarkQuestStarters(steps)
-	local lastAccept, together = {}, {}
-	for i, s in ipairs(steps) do
-		local here = {}
-		for _, e in ipairs(s.elements) do
-			if e.kind == "accept" then
-				for _, id in ipairs(e.qids or { e.qid }) do here[id], lastAccept[id] = true, i end
-			end
-		end
-		for _, e in ipairs(s.elements) do
-			if e.kind == "collect" and e.qid and here[e.qid] then together[e.item .. "/" .. e.qid] = true end
-		end
-	end
-	for i, s in ipairs(steps) do
-		for _, e in ipairs(s.elements) do
-			if e.kind == "collect" and e.qid and e.noObjectives
-				and (together[e.item .. "/" .. e.qid] or (lastAccept[e.qid] or 0) > i) then
-				e.startsQuest = true
-			end
 		end
 	end
 end
@@ -1322,7 +1313,6 @@ function FR:ParseGuide(g)
 		end
 	end
 	g.tips = tips
-	MarkQuestStarters(out)
 	-- A step that "#requires" a sticky step ends that sticky step once it is
 	-- reached (RestedXP: the sticky step gets "completewith" this step).
 	for _, s in ipairs(out) do

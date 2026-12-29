@@ -153,6 +153,7 @@ local function OnLogin()
 	for _, e in ipairs(PROGRESS) do known[e] = Register(e) end
 	Register("PLAYER_ENTERING_WORLD")   -- the error log goes in front of handlers other addons set
 	Register("NEW_TAXI_PATH")
+	Register("CHAT_MSG_LOOT")
 	for e in pairs(INTERACT) do Register(e) end
 	for e in pairs(WINDOWS) do Register(e) end
 	-- Own spell casts only (hearthstone, spells a step asks for).
@@ -195,6 +196,10 @@ end
 
 local function HandleEvent(event, ...)
 	local arg1 = ...
+	if event == "CHAT_MSG_LOOT" then
+		FR:ItemLooted(arg1, (select(5, ...)))
+		return
+	end
 	if event == "BAG_UPDATE_COOLDOWN" then
 		OnCooldownEvent()
 		return

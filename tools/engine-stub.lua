@@ -15,7 +15,7 @@ bit = { band = function(a, b) return a & b end, bor = function(a, b) return a | 
 
 W = {
 	now = 1000, level = 10, xp = 0, xpMax = 1000, money = 0, class = "WARRIOR", race = "Orc", faction = "Horde", locale = "enUS",
-	bags = {}, equipped = {}, spells = {}, quests = {}, completed = {}, skills = {}, auras = {}, cooldowns = {}, itemInfo = {},
+	bags = {}, bank = {}, equipped = {}, spells = {}, quests = {}, completed = {}, skills = {}, auras = {}, cooldowns = {}, itemInfo = {},
 	itemStats = {}, slots = {}, areas = {}, maps = {}, spellNames = {}, professionNames = {},
 	zone = "Durotar", subzone = "", map = 1411, combat = false, bind = "", hardcore = false, npc = nil, calls = {},
 }
@@ -180,7 +180,7 @@ C_Container = { GetItemCooldown = function(id) local c = W.cooldowns["item" .. i
 C_UnitAuras = { GetPlayerAuraBySpellID = function(id) return W.auras[id] and { spellId = id } or nil end }
 C_Secrets = { ShouldAurasBeSecret = function() return W.secretAuras or false end }
 C_Item = {
-	GetItemCount = function(id) return W.bags[id] or 0 end,
+	GetItemCount = function(id, withBank) return (W.bags[id] or 0) + (withBank and W.bank[id] or 0) end,
 	IsEquippedItem = function(id) return W.equipped[id] or false end,
 	GetItemInfo = function(id) if W.itemInfo[id] then return unpack(W.itemInfo[id]) end end,
 	GetItemStats = function(link) return W.itemStats[link] end,

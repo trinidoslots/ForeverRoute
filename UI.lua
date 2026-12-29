@@ -314,11 +314,18 @@ local KIND_ICONS = {
 	clicknext = "|TInterface\\Tooltips\\ReforgeGreenArrow:0:0:0:-2|t",
 }
 
+local itemAsked = {}
 local function ItemName(id)
 	local f = (C_Item and C_Item.GetItemNameByID) or (GetItemInfo and function(i) return (GetItemInfo(i)) end)
 	if not (f and id) then return nil end
 	local ok, name = pcall(f, id)
-	return ok and name or nil
+	if ok and name then return name end
+	-- Not loaded yet: ask the game for it once, a later update shows it.
+	if not itemAsked[id] and C_Item and C_Item.RequestLoadItemDataByID then
+		itemAsked[id] = true
+		pcall(C_Item.RequestLoadItemDataByID, id)
+	end
+	return nil
 end
 
 -- Display text of an element, with live quest / item progress.
@@ -331,13 +338,13 @@ function FR:ElementText(e)
 		if e.comment then return e.comment end
 		return (FR.QuestTitle(e.qid) or string.format(FR.L["Quest %d"], e.qid)) .. " (" .. e.obj .. ")"
 	elseif k == "collect" then
-		if e.qid and e.obj and not e.text then
-			local live = FR.GetObjective(e.qid, e.obj, e.hint)
-			if live and live ~= "" then return live end
-		end
-		if e.text then return e.text end
-		local name = ItemName(e.item) or (e.comment and e.comment:gsub("^Collect%s+", ""):gsub("%s*%(%d+%)$", "")) or ("Item " .. e.item)
-		return string.format("%s: %d/%d", name, math.min(FR.ItemCount(e.item), e.count or 1), e.count or 1)
+		-- Like RestedXP: the guide's text with the count under it, nothing when no items are needed (any more).
+		local have, need = FR.CollectState(e)
+		if need <= 0 then return nil end
+		local name = ItemName(e.item)
+		if e.text and not name then return e.text end   -- (the game does not know the item's name yet)
+		name = name or (e.comment and e.comment:gsub("^Collect%s+", ""):gsub("%s*%(%d+%)$", "")) or ("Item " .. e.item)
+		return (e.text and e.text .. "\n" or "") .. string.format("%s: %d/%d", name, have, need)
 	elseif k == "xp" then
 		local text = e.text or string.format(FR.L["Grind to level %d"], e.level)
 		-- Partial-level goals ("level 3 + 980 xp") show the current XP.
@@ -1003,17 +1010,18 @@ end
 
 -- Title for the arrow: the pin's own text, else the line it belongs to ("Accept ..."), else the
 -- text of the step's first visible element.
+local function FirstLine(t) return t:match("^[^\n]+") or t end   -- (a collect line has its count on a second one)
 local function StepTitle(step, e)
 	if e and e.text then return Strip(e.text) end
 	local parent = e and e.parent and step.elements[e.parent]
 	if parent then
 		local t = FR:ElementText(parent)
-		if t then return Strip(t) end
+		if t then return Strip(FirstLine(t)) end
 	end
 	for _, x in ipairs(step.elements) do
 		if not x.hidden then
 			local t = FR:ElementText(x)
-			if t then return Strip(t) end
+			if t then return Strip(FirstLine(t)) end
 		end
 	end
 	return string.format(FR.L["Step %d"], step.idx)

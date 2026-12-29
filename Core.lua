@@ -25,9 +25,9 @@ FR.API = {
 }
 -- All values of the game's GetItemInfo (the global is gone on this client); nothing when the item is not known (yet).
 FR.ItemInfo = FR.API.GetItemInfo
-function FR.ItemCount(id)
+function FR.ItemCount(id, withBank)
 	if not id then return 0 end
-	local ok, n = pcall(FR.API.GetItemCount, id)
+	local ok, n = pcall(FR.API.GetItemCount, id, withBank)
 	return ok and tonumber(n) or 0
 end
 -- Does the player know the spell? The game's functions differ in what they count (lower ranks, talents), so one
@@ -66,8 +66,8 @@ function FR.ItemEquipped(id)
 end
 
 -- Like ItemCount, but an item that is worn instead of in the bags counts as one.
-function FR.ItemsHad(id)
-	local n = FR.ItemCount(id)
+function FR.ItemsHad(id, withBank)
+	local n = FR.ItemCount(id, withBank)
 	if n == 0 and FR.ItemEquipped(id) then return 1 end
 	return n
 end
