@@ -364,7 +364,6 @@ local DE = {
 	["Open settings"] = "Einstellungen öffnen",
 	["Navy"] = "Marine", ["Red"] = "Rot", ["Gold"] = "Gold", ["Dark"] = "Dunkel",
 	["Font"] = "Schriftart",
-	["The game's options window could not be opened. Showing the ForeverRoute settings in their own window."] = "Das Optionsfenster des Spiels ließ sich nicht öffnen. Die ForeverRoute-Einstellungen erscheinen in einem eigenen Fenster.",
 	["Center navigation bar"] = "Navigationsleiste zentrieren",
 	["Puts the bar at the top of the screen, centred, 20 pixels from the edge."] = "Setzt die Leiste mittig an den oberen Bildschirmrand, 20 Pixel vom Rand entfernt.",
 	["Do the Blasted Lands collection quests"] = "Erledige die Sammelquests in den Verwüsteten Landen",

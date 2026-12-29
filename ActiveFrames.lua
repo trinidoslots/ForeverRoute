@@ -101,8 +101,17 @@ local function MakeBar(key, titleKey, defaultY)
 	f:SetClampedToScreen(true)
 	f:EnableMouse(true)
 	f:RegisterForDrag("LeftButton")
-	local function Start() if not FR:Get("locked") then f:StartMoving() end end
+	-- The bar holds secure buttons, so the game blocks moving it in combat: no drag starts then, and one that is
+	-- running ends (and is saved) the moment combat starts (PLAYER_REGEN_DISABLED comes just before the block).
+	local dragging = false
+	local function Start()
+		if FR:Get("locked") or (InCombatLockdown and InCombatLockdown()) then return end
+		dragging = true
+		f:StartMoving()
+	end
 	local function Stop()
+		if not dragging or (InCombatLockdown and InCombatLockdown()) then return end
+		dragging = false
 		f:StopMovingOrSizing()
 		-- Re-anchor on whole pixels so the buttons stay sharp.
 		local p, _, rp, x, y = f:GetPoint()
@@ -114,6 +123,7 @@ local function MakeBar(key, titleKey, defaultY)
 	end
 	f:SetScript("OnDragStart", Start)
 	f:SetScript("OnDragStop", Stop)
+	f.EndDrag = Stop
 	f.key = key
 
 	-- Title as the first line inside the box. Anchored to a whole pixel at the
@@ -730,11 +740,14 @@ end
 
 local ev = CreateFrame("Frame")
 ev:RegisterEvent("PLAYER_REGEN_ENABLED")
+ev:RegisterEvent("PLAYER_REGEN_DISABLED")
 pcall(ev.RegisterEvent, ev, "PLAYER_TARGET_CHANGED")
 pcall(ev.RegisterEvent, ev, "UPDATE_MOUSEOVER_UNIT")
 pcall(ev.RegisterEvent, ev, "NAME_PLATE_UNIT_ADDED")
 ev:SetScript("OnEvent", function(_, event, unit)
-	if event == "PLAYER_REGEN_ENABLED" then
+	if event == "PLAYER_REGEN_DISABLED" then
+		for _, bar in ipairs({ itemsBar, targetsBar }) do bar.EndDrag() end
+	elseif event == "PLAYER_REGEN_ENABLED" then
 		if FR.scalePending then FR:ApplyActiveScale() end
 		if pending then FR:UpdateActiveFrames() end
 	elseif event == "PLAYER_TARGET_CHANGED" then

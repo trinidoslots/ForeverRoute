@@ -1,6 +1,5 @@
--- Settings: a list of sections on the left and scrolling pages on the right, inside the game's
--- options window (Options > AddOns > ForeverRoute), like RestedXP. Falls back to a standalone
--- window on clients without that options API.
+-- Settings: a list of sections on the left and scrolling pages on the right, in a window of their own. The game's
+-- options (Options > AddOns > ForeverRoute) only hold a button that opens it (see MakeOptionsEntry).
 --
 -- Every page is a column of rows laid out by Page:Layout (no hand-placed offsets): a header, a
 -- check box, a slider, a row of choices, a row of buttons or a note. The widgets are flat and take
@@ -20,7 +19,7 @@ local EDGE = { 1, 1, 1, 0.10 }
 local panel = CreateFrame("Frame", "ForeverRouteSettings", UIParent)
 FR.settingsFrame = panel
 panel.name = "ForeverRoute"
-panel:SetSize(640, 560)   -- the game's options window resizes it when it is shown there
+panel:SetSize(640, 560)
 panel:Hide()
 
 -- Styling ------------------------------------------------------------------------------
@@ -145,7 +144,7 @@ end)
 
 local pages, controls = {}, {}
 local selected
-local category, standalone   -- how the panel was registered (see FR:RegisterOptions)
+local standalone   -- the panel has been made a window (see MakeStandalone)
 
 local Page = {}
 Page.__index = Page
@@ -576,7 +575,7 @@ function panel:Select(i)
 	UpdateBar()
 end
 
--- The window got another size (the game's options window is resized, or the panel shows for the first time).
+-- The window got another size (or the panel shows for the first time).
 scroll:SetScript("OnSizeChanged", function(self, width)
 	local p = pages[selected or 0]
 	if p and width and width > 50 and math.abs((p.width or 0) - width) > 0.5 then
@@ -941,8 +940,8 @@ function FR:RefreshSettings()
 	if p then FR.Safe("settings layout", p.Layout, p) end
 end
 
--- The page is laid out with the size the scroll frame has right now and again a frame later, when
--- the game's options window has given the panel its real size.
+-- The page is laid out with the size the scroll frame has right now and again a frame later, when the
+-- window has its real size.
 local function ShowSettings()
 	FR.Safe("settings style", Restyle)
 	FR:RefreshSettings()
@@ -979,7 +978,7 @@ function FR:SettingsDebug()
 	local function size(f) return string.format("%.0fx%.0f%s", f:GetWidth() or 0, f:GetHeight() or 0, f:IsShown() and "" or " hidden") end
 	self:Print(string.format("settings: panel %s, sidebar %s, content %s, scroll %s, registered as %s",
 		size(panel), size(sidebar), size(content), size(scroll),
-		standalone and "own window" or (category and "game options" or "nothing")))
+		standalone and "own window" or "nothing"))
 	for _, p in ipairs(pages) do
 		self:Print(string.format("  page %d %s: frame %s, %d rows, %d laid out%s", p.index, tostring(p.label), size(p.frame),
 			#p.items, p.laid or 0, selected == p.index and "  <- shown" or ""))
@@ -1010,51 +1009,42 @@ local function MakeStandalone()
 	end)
 	local close = CreateFrame("Button", nil, panel, "UIPanelCloseButton")
 	close:SetPoint("TOPRIGHT", 2, 2)
+	close:SetScript("OnClick", function() panel:Hide() end)   -- (not the game's HideUIPanel)
 	tinsert(UISpecialFrames, "ForeverRouteSettings")
 end
 
-function FR:RegisterOptions()
-	local ok = pcall(function()
-		if Settings and Settings.RegisterCanvasLayoutCategory and Settings.RegisterAddOnCategory then
-			category = Settings.RegisterCanvasLayoutCategory(panel, "ForeverRoute")
-			Settings.RegisterAddOnCategory(category)
-		elseif InterfaceOptions_AddCategory then
-			InterfaceOptions_AddCategory(panel)
-			category = panel
-		end
-	end)
-	if not ok or not category then MakeStandalone() end
+-- The entry in the game's options (Options > AddOns > ForeverRoute): a button that opens our window. The settings
+-- themselves are never shown inside the game's options window, and ForeverRoute never opens or closes that window:
+-- an addon that does is blocked by the game ("Interface action failed because of an addon"), and the game's own
+-- windows can raise errors in its name afterwards.
+local function MakeOptionsEntry()
+	local entry = CreateFrame("Frame", "ForeverRouteOptionsEntry", UIParent)
+	entry.name = "ForeverRoute"
+	entry:Hide()
+	local head = Text(entry, FR.fontUITitle)
+	head:SetPoint("TOPLEFT", 16, -16)
+	head:SetText("ForeverRoute")
+	local open = CreateFrame("Button", nil, entry, "UIPanelButtonTemplate")
+	open:SetSize(200, 26)
+	open:SetPoint("TOPLEFT", head, "BOTTOMLEFT", 0, -14)
+	FR:Loc(open, "Open settings")
+	open:SetScript("OnClick", function() panel:Show() end)
+	return entry
 end
 
-local function ToggleSettingsRaw(self)
-	-- RegisterOptions did not run (or failed): the settings get their own window, not an unplaced panel.
-	if not standalone and not category then MakeStandalone() end
-	if standalone or not category then
-		if panel:IsShown() then panel:Hide() else panel:Show() end
-		return
+function FR:RegisterOptions()
+	if not standalone then MakeStandalone() end
+	local entry = MakeOptionsEntry()
+	if Settings and Settings.RegisterCanvasLayoutCategory and Settings.RegisterAddOnCategory then
+		Settings.RegisterAddOnCategory(Settings.RegisterCanvasLayoutCategory(entry, "ForeverRoute"))
+	elseif InterfaceOptions_AddCategory then
+		InterfaceOptions_AddCategory(entry)
 	end
-	if Settings and Settings.OpenToCategory and type(category) == "table" and category ~= panel then
-		if SettingsPanel and SettingsPanel:IsShown() then
-			if not pcall(HideUIPanel, SettingsPanel) then SettingsPanel:Hide() end
-			return
-		end
-		local id = category.GetID and category:GetID() or category.ID
-		local ok, err = pcall(Settings.OpenToCategory, id)
-		if ok then return end
-		-- The game's options window refused (a blocked action). The old
-		-- InterfaceOptions call below is what raises "Interface action failed
-		-- because of an addon", so show ForeverRoute's own window instead.
-		self:Print(FR.L["The game's options window could not be opened. Showing the ForeverRoute settings in their own window."]
-			.. " (" .. tostring(err) .. ")")
-		if not standalone then MakeStandalone() end
-		panel:Show()
-		return
-	end
-	if InterfaceOptionsFrame_OpenToCategory then
-		InterfaceOptionsFrame_OpenToCategory(panel)
-		InterfaceOptionsFrame_OpenToCategory(panel)
-		return
-	end
+end
+
+local function ToggleSettingsRaw()
+	-- RegisterOptions did not run (or failed): the panel has not been made a window yet.
+	if not standalone then MakeStandalone() end
 	if panel:IsShown() then panel:Hide() else panel:Show() end
 end
 

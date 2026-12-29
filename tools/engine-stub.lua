@@ -134,6 +134,7 @@ end
 CHAT = {}
 DEFAULT_CHAT_FRAME = { AddMessage = function(_, text) CHAT[#CHAT + 1] = text end }
 SlashCmdList = {}
+StaticPopupDialogs = {}
 function InCombatLockdown() return W.combat end
 function IsShiftKeyDown() return false end
 function IsControlKeyDown() return false end

@@ -64,3 +64,63 @@ test("errors in the quest automation are reported", function()
 	Talk("GOSSIP_SHOW", 1, "Giver")
 	eq("both reported", ErrorCount(), 2)
 end)
+
+-- 2. Actions the game blocks ---------------------------------------------------------------------------------------------------
+
+-- The window code with the real files: the texts, bars and settings.
+local function LoadWindows()
+	local keep = {}
+	for _, m in ipairs({ "UpdateUI", "RestorePositions", "ApplySettings", "UpdateMinimapButton", "ResolveWaypoint", "GetWaypointVector", "GetZoneID" }) do
+		keep[m] = FR[m]
+	end
+	FR.arrow = CreateFrame("Frame")
+	for _, f in ipairs({ "UI.lua", "ActiveFrames.lua", "Settings.lua" }) do LoadAddonFile(f) end
+	for m, fn in pairs(keep) do FR[m] = fn end
+end
+
+test("the bars are not moved in combat", function()
+	LoadWindows()
+	local bar = FR.targetsBar
+	bar.secure = true
+	bar.scripts.OnDragStart(bar)
+	eq("moves out of combat", bar.moving, true)
+	bar.scripts.OnDragStop(bar)
+	eq("position saved", ForeverRouteDB.posActiveTargets ~= nil, true)
+	W.combat = true
+	bar.scripts.OnDragStart(bar)
+	bar.scripts.OnDragStop(bar)
+	eq("nothing blocked", W.blocked, nil)
+	-- combat starts in the middle of a drag
+	W.combat, ForeverRouteDB.posActiveTargets = false, nil
+	bar.scripts.OnDragStart(bar)
+	Fire("PLAYER_REGEN_DISABLED")
+	W.combat = true
+	eq("drag ended", bar.moving, false)
+	eq("position saved at the start of combat", ForeverRouteDB.posActiveTargets ~= nil, true)
+	bar.scripts.OnDragStop(bar)
+	eq("still nothing blocked", W.blocked, nil)
+end)
+
+test("the settings never touch the game's options window", function()
+	local entry
+	Settings = {
+		RegisterCanvasLayoutCategory = function(frame) entry = frame return { GetID = function() return 1 end } end,
+		RegisterAddOnCategory = function() end,
+		OpenToCategory = function() W.blocked = "OpenSettingsPanel" end,
+	}
+	HideUIPanel = function() W.blocked = "HideUIPanel" end
+	SettingsPanel = CreateFrame("Frame")
+	LoadWindows()
+	FR:RegisterOptions()
+	eq("the settings are not in the game's window", entry ~= nil and entry ~= FR.settingsFrame, true)
+	for _, combat in ipairs({ false, true }) do
+		W.combat = combat
+		FR.settingsFrame:Hide()
+		FR:ToggleSettings()
+		eq("open", FR.settingsFrame:IsShown(), true)
+		FR:ToggleSettings()
+		eq("closed", FR.settingsFrame:IsShown(), false)
+	end
+	eq("nothing blocked", W.blocked, nil)
+	eq("errors", ErrorCount(), 0)
+end)
