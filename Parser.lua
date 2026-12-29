@@ -136,12 +136,23 @@ local function Quest(kind)
 		-- ".turnin -1234" (RestedXP): the line is optional, it counts as done when the quest is
 		-- not in the log. The id itself is the positive one (auto turn-in, quest title, flags).
 		local e = { kind = kind, qid = math.abs(qid), text = text }
-		if qid < 0 and kind == "turnin" then e.skipIfMissing = true end
+		if kind == "turnin" then
+			-- ".turnin -1234,1": also done when the quest is not complete. ".turnin 1234,reward,1": by hand.
+			if qid < 0 then
+				e.skipIfMissing = true
+				e.skipIfIncomplete = (Num(a[2]) or 0) > 0 or nil
+			end
+			e.noAuto = (Num(a[3]) or 0) % 2 == 1 or nil
+		elseif kind == "accept" then
+			-- ".accept 1234,1": not accepted automatically (escorts and other quests that start something at once).
+			e.noAuto = (Num(a[2]) or 0) % 2 == 1 or nil
+		end
 		return e
 	end
 end
 H.accept = Quest("accept")
-H.daily = Quest("accept")
+-- (the numbers after ".daily" are further quest ids, not flags)
+H.daily = function(a, text) return H.accept({ a[1] }, text) end
 -- ".acceptmultiple 5091,5090,5066 >> ...": the same quest offered by several NPCs under different ids
 -- (one per city). Any one of them in the log (or turned in) completes the line; `qid` is the first id.
 H.acceptmultiple = function(a, text)
@@ -150,14 +161,16 @@ H.acceptmultiple = function(a, text)
 	return { kind = "accept", qid = ids[1], qids = #ids > 1 and ids or nil, text = text }
 end
 H.turnin = Quest("turnin")
-H.dailyturnin = Quest("turnin")
+H.dailyturnin = function(a, text) return H.turnin({ a[1] }, text) end
 -- ".convertquest a,b" only tells RestedXP that one quest id replaces another: nothing to show.
 H.convertquest = function() return nil end
 
 H.complete = function(a, text)
 	local qid, obj = Num(a[1]), Num(a[2])
 	if not (qid and obj) then return nil end
-	local e = { kind = "complete", qid = math.abs(qid), obj = obj, need = Num(a[3]), text = text }
+	-- The third number: only so many are needed here (0 = all of them).
+	local need = Num(a[3])
+	local e = { kind = "complete", qid = math.abs(qid), obj = obj, need = need and need > 0 and need or nil, text = text }
 	if qid < 0 then e.skipIfMissing = true end
 	return e
 end
@@ -177,6 +190,7 @@ H.collect = function(a, text)
 	if flags < 0 then flags = 3 end
 	e.textOnly = HasBit(flags, 1) or nil
 	e.ignoreTurnIn = HasBit(flags, 16) or nil
+	e.noObjectives = objFlags == 0 or nil   -- see MarkQuestStarters
 	if e.qid and HasBit(flags, 4) and objFlags > 0 then
 		e.objs = {}
 		for n = 1, 12 do
@@ -204,15 +218,23 @@ H.xp = function(a, text)
 	return e
 end
 
+-- ".maxlevel 14" passes the step above level 14; ".maxlevel 14,label" goes on at that label then (Engine.lua, JumpTarget).
 H.maxlevel = function(a)
 	local level = Num(tostring(a[1] or ""):match("%d+"))
 	if not level then return nil end
-	return { cond = "maxlevel", level = level, textOnly = true, hidden = true }
+	local ref = a[2] and Trim(a[2]) or nil
+	return { cond = "maxlevel", level = level, ref = ref ~= "" and ref or nil, textOnly = true, hidden = true }
 end
 
+-- ".train spell[,flags]": learn the spell. Flag 1: no line to tick, the step is passed when the spell is known; with
+-- flag 2 as well (",3") it is passed when the spell is NOT known.
 H.train = function(a, text)
-	local spells = Ids(a)
+	local spells = Ids({ a[1] })
 	if #spells == 0 then return text and { text = text, textOnly = true } or nil end
+	local flags = Num(a[2]) or 0
+	if HasBit(flags, 1) then
+		return { cond = "train", spells = spells, reverse = HasBit(flags, 2), text = text, textOnly = true, hidden = not text }
+	end
 	return { kind = "train", spells = spells, text = text or FR.L["Train new spells"] }
 end
 H.istrained = function(a)
@@ -238,7 +260,8 @@ H.fly = function(a, text)
 	return { kind = "fly", dest = dest, text = text or string.format(FR.L["Fly to %s"], a[1] or "") }
 end
 H.hs = Simple("hs", "Use your Hearthstone")
-H.home = Simple("home", "Set your Hearthstone")
+-- ".home 415": the number is the area of the inn; the line is also done when the hearthstone is set there already.
+H.home = function(a, text) return { kind = "home", area = Num(a[1]), text = text or FR.L["Set your Hearthstone"] } end
 H.vendor = Simple("vendor", "Visit the vendor")
 H.trainer = Simple("trainer", "Visit the trainer")
 H.stable = Simple("stable", "Visit the stable master")
@@ -252,7 +275,11 @@ local function Bank(mode, default)
 end
 H.bankdeposit = Bank("deposit", "Deposit items in the bank")
 H.bankwithdraw = Bank("withdraw", "Withdraw items from the bank")
-H.deathskip = Simple("deathskip", "Die and respawn at the Spirit Healer")
+-- Never in hardcore mode, also where the guide forgot the "#softcore" tag (RestedXP does the same).
+H.deathskip = function(a, text, _, step)
+	step.softcore = step.softcore or true
+	return { kind = "deathskip", text = text or FR.L["Die and respawn at the Spirit Healer"], npc = Num(a[1]) }
+end
 
 H.cast = function(a, text) return { kind = "cast", spells = Ids(a), text = text } end
 H.usespell = H.cast
@@ -284,7 +311,7 @@ H.zone = function(a, text)
 end
 H.subzone = function(a, text)
 	local area = Num(a[1])
-	return area and { kind = "subzone", area = area, text = text } or nil
+	return area and { kind = "subzone", areas = { area }, flags = Num(a[2]) or 0, text = text } or nil
 end
 
 H.skill = function(a, text)
@@ -324,6 +351,9 @@ H.isQuestAvailable = QuestCond("turnedin", true)
 H.isQuestComplete = QuestCond("ready", false)
 H.isQuestNotComplete = QuestCond("ready", true)
 
+-- Flags of ".zoneskip", ".subzoneskip" and ".subzone": 1 = the other way round (not there). For the two sub zone
+-- commands 2 = only counts while the game has no map for the place: how the guides tell the inside of a dungeon
+-- from its entrance.
 local function ZoneCond(name)
 	return function(a)
 		local ids = {}
@@ -331,7 +361,7 @@ local function ZoneCond(name)
 			ids[#ids + 1] = Num(z) or FR:GetZoneID(Trim(z))
 		end
 		local flags = Num(a[2]) or 0
-		return { cond = name, ids = ids, reverse = (flags % 2) == 1, textOnly = true, hidden = true }
+		return { cond = name, ids = ids, flags = flags, reverse = (flags % 2) == 1, textOnly = true, hidden = true }
 	end
 end
 H.zoneskip = ZoneCond("zoneskip")
@@ -681,11 +711,16 @@ local function StepShown(step, g)
 	end
 
 	if type(step.xprate) == "string" then
-		-- Forever uses normal experience rates.
-		local op, v = step.xprate:match("^([<>]?)%s*([%d%.]+)")
-		v = tonumber(v)
-		if v and op == "<" and not (1 < v) then return false end
-		if v and op == ">" and not (1 > v) then return false end
+		-- Forever uses normal experience rates (1): "<1.5", ">1.49", "1.49-1.59" (a range) or "1.5" (that and more).
+		local op, lo, hi = step.xprate:match("^([<>]?)%s*(%d+%.?%d*)%-?(%d*%.?%d*)")
+		lo, hi = tonumber(lo), tonumber(hi)
+		if lo and op == "<" then
+			if not (1 < lo) then return false end
+		elseif lo and op == ">" then
+			if not (1 > lo) then return false end
+		elseif lo and (1 < lo or 1 > (hi or 1)) then
+			return false
+		end
 	end
 	return true
 end
@@ -707,6 +742,33 @@ local function MarkManual(step)
 	for _, e in ipairs(step.elements) do
 		if not e.cond and not e.hidden and e.textOnly and (e.text or e.comment) and e.kind ~= "manual" then
 			e.manualCheck = true
+		end
+	end
+end
+
+-- ".collect item,1,quest" without objective numbers is often an item that starts the quest: using it takes the item
+-- away, so having the quest counts as done (RestedXP's rule). RestedXP applies it to every such line; here only where
+-- the guide takes the quest in a step together with the item, or after this step. Where you are on the quest already
+-- ("collect 6 claws for it") the line waits for the items.
+local function MarkQuestStarters(steps)
+	local lastAccept, together = {}, {}
+	for i, s in ipairs(steps) do
+		local here = {}
+		for _, e in ipairs(s.elements) do
+			if e.kind == "accept" then
+				for _, id in ipairs(e.qids or { e.qid }) do here[id], lastAccept[id] = true, i end
+			end
+		end
+		for _, e in ipairs(s.elements) do
+			if e.kind == "collect" and e.qid and here[e.qid] then together[e.item .. "/" .. e.qid] = true end
+		end
+	end
+	for i, s in ipairs(steps) do
+		for _, e in ipairs(s.elements) do
+			if e.kind == "collect" and e.qid and e.noObjectives
+				and (together[e.item .. "/" .. e.qid] or (lastAccept[e.qid] or 0) > i) then
+				e.startsQuest = true
+			end
 		end
 	end
 end
@@ -1260,6 +1322,7 @@ function FR:ParseGuide(g)
 		end
 	end
 	g.tips = tips
+	MarkQuestStarters(out)
 	-- A step that "#requires" a sticky step ends that sticky step once it is
 	-- reached (RestedXP: the sticky step gets "completewith" this step).
 	for _, s in ipairs(out) do

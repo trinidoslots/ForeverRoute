@@ -249,6 +249,7 @@ local DE = {
 	["Enable all dungeons"] = "Alle Dungeons aktivieren",
 	["Disable all dungeons"] = "Alle Dungeons deaktivieren",
 	["Options..."] = "Optionen...",
+	["Skipped ahead to step %d: you are above level %d."] = "Weiter bei Schritt %d: Du bist über Stufe %d.",
 	["Lock window"] = "Fenster sperren",
 	["Unlock window"] = "Fenster entsperren",
 	["Hide window"] = "Fenster ausblenden",

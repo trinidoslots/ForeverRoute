@@ -20,7 +20,6 @@ end
 FR.API = {
 	GetItemCount = Pick(C_Item and C_Item.GetItemCount, GetItemCount) or function() return 0 end,
 	IsEquippedItem = Pick(C_Item and C_Item.IsEquippedItem, IsEquippedItem),
-	IsSpellKnown = Pick(C_SpellBook and C_SpellBook.IsSpellKnown, IsSpellKnown, IsPlayerSpell),
 	GetItemInfo = Pick(C_Item and C_Item.GetItemInfo, GetItemInfo) or function() end,
 	GetItemStats = Pick(C_Item and C_Item.GetItemStats, GetItemStats),
 }
@@ -31,12 +30,32 @@ function FR.ItemCount(id)
 	local ok, n = pcall(FR.API.GetItemCount, id)
 	return ok and tonumber(n) or 0
 end
+-- Does the player know the spell? The game's functions differ in what they count (lower ranks, talents), so one
+-- that says yes is enough, like in RestedXP. nil when none of them exists.
+local knownChecks = {}
+for _, f in pairs({ C_SpellBook and C_SpellBook.IsSpellKnown or false, C_Spell and C_Spell.IsPlayerSpell or false,
+	IsPlayerSpell or false, IsSpellKnown or false }) do
+	if f then knownChecks[#knownChecks + 1] = f end
+end
 function FR.SpellKnown(id)
-	local f = FR.API.IsSpellKnown
-	if not (f and id) then return nil end
-	local ok, r = pcall(f, id)
-	if not ok then return nil end
-	return r and true or false
+	if not id then return nil end
+	local answered = false
+	for _, f in ipairs(knownChecks) do
+		local ok, r = pcall(f, id)
+		if ok then
+			answered = true
+			if r then return true end
+		end
+	end
+	if not answered then return nil end
+	return false
+end
+function FR.SpellName(id)
+	local f = C_Spell and C_Spell.GetSpellName or GetSpellInfo
+	if not f then return nil end
+	local ok, name = pcall(f, id)
+	name = ok and FR.Plain(name) or nil
+	return type(name) == "string" and name ~= "" and name or nil
 end
 function FR.ItemEquipped(id)
 	local f = FR.API.IsEquippedItem
@@ -44,6 +63,13 @@ function FR.ItemEquipped(id)
 	local ok, r = pcall(f, id)
 	if not ok then return nil end
 	return r and true or false
+end
+
+-- Like ItemCount, but an item that is worn instead of in the bags counts as one.
+function FR.ItemsHad(id)
+	local n = FR.ItemCount(id)
+	if n == 0 and FR.ItemEquipped(id) then return 1 end
+	return n
 end
 
 -- Stat of the item worn in an equipment slot ("QUALITY", "LEVEL" or an
@@ -91,6 +117,19 @@ function FR.Cooldown(kind, id)
 	start, duration = FR.Plain(start), FR.Plain(duration)
 	if start == nil or duration == nil then return nil end
 	return start, duration
+end
+-- Seconds left of a cooldown (0 = ready), nil when unknown. A Shaman's Astral Recall does the same as the
+-- hearthstone: the one that is ready first counts.
+function FR.CooldownLeft(kind, id)
+	local function Left(k, i)
+		local start, duration = FR.Cooldown(k, i)
+		return start and math.max(0, start + duration - GetTime()) or nil
+	end
+	local left = Left(kind, id)
+	if left and kind == "item" and id == 6948 and FR.SpellKnown(556) then
+		left = math.min(left, Left("spell", 556) or left)
+	end
+	return left
 end
 
 -- Is the unit under the aura (buff or debuff) with this spell id? nil when the game keeps auras secret

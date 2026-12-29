@@ -99,7 +99,7 @@ local function Objectives(id)
 	if C_QuestLog and C_QuestLog.GetQuestObjectives then
 		local objs = C_QuestLog.GetQuestObjectives(id)
 		if objs then
-			for i, o in ipairs(objs) do list[i] = { text = o.text, finished = o.finished and true or false, type = o.type } end
+			for i, o in ipairs(objs) do list[i] = { text = o.text, finished = o.finished and true or false, type = o.type, have = o.numFulfilled } end
 			if #list > 0 then return list end
 		end
 	end
@@ -161,6 +161,13 @@ function FR.ObjectiveDone(id, n, hint)
 	local text, finished = FR.GetObjective(id, n, hint)
 	if text == nil then return nil end
 	return finished
+end
+
+-- How many of an objective are done already ("Boar slain: 3/8" = 3), or nil.
+function FR.ObjectiveCount(id, n, hint)
+	local list = Objectives(id)
+	local o = list[Pick(list, n, hint)]
+	return o and (tonumber(o.have) or tonumber(tostring(o.text):match("(%d+)%s*/%s*%d+"))) or nil
 end
 
 function FR.QuestTitle(id)
@@ -284,15 +291,44 @@ function FR.HardcoreToggleDisabled(g)
 	return (g.header.hardcore ~= nil and hc) or (g.header.softcore ~= nil and not hc)
 end
 
--- Skill rank by name (English or client language), nil if unknown.
+-- The guides write professions in one word ("firstaid"); the skill list has them in the client's language ("First
+-- Aid", "Erste Hilfe"). A spell of the same name gives that text (same ids as RestedXP's DB\forever\db.lua).
+local SKILL_SPELL = {
+	alchemy = 2259, blacksmithing = 2018, enchanting = 7411, engineering = 4036, herbalism = 9134, leatherworking = 2108,
+	mining = 2575, skinning = 8613, tailoring = 3908, cooking = 2550, firstaid = 3273, fishing = 7620, lockpicking = 1809,
+	poisons = 2842,
+}
+local RIDING_SPELLS = { [33388] = 75, [33391] = 150 }
+local function SkillKey(name) return (name:lower():gsub("[%s%-]", "")) end
+
+-- Skill rank by name (as the guides write it, or in the client's language): 0 when it is not learned, nil if unknown.
 function FR.SkillRank(name)
-	if not (GetNumSkillLines and GetSkillLineInfo) then return nil end
-	name = tostring(name):lower()
-	for i = 1, GetNumSkillLines() or 0 do
-		local skillName, isHeader, _, rank = GetSkillLineInfo(i)
-		if not isHeader and skillName and skillName:lower() == name then return rank or 0 end
+	local count = C_SkillInfo and C_SkillInfo.GetNumSkillLines or GetNumSkillLines
+	local info = C_SkillInfo and C_SkillInfo.GetSkillLineInfo or GetSkillLineInfo
+	if not (count and info) then return nil end
+	-- Every character has skill lines: an empty list is one that is not loaded yet (login), not "nothing learned".
+	local lines = count() or 0
+	if lines == 0 then return nil end
+	local key = SkillKey(tostring(name))
+	local want = { [key] = true }
+	local own = SKILL_SPELL[key] and FR.SpellName(SKILL_SPELL[key])
+	if key == "riding" and C_TradeSkillUI and C_TradeSkillUI.GetTradeSkillDisplayName then
+		local ok, text = pcall(C_TradeSkillUI.GetTradeSkillDisplayName, 762)
+		own = ok and text or nil
 	end
-	return 0
+	if type(own) == "string" then want[SkillKey(own)] = true end
+	local best = 0
+	if key == "riding" then
+		for id, rank in pairs(RIDING_SPELLS) do
+			if rank > best and FR.SpellKnown(id) then best = rank end
+		end
+	end
+	for i = 1, lines do
+		local skill, isHeader, _, rank = info(i)
+		if type(skill) == "table" then skill, isHeader, rank = skill.name, skill.isHeader, skill.rank end
+		if not isHeader and type(skill) == "string" and want[SkillKey(skill)] then best = math.max(best, tonumber(rank) or 0) end
+	end
+	return best
 end
 
 -- Tag rules ---------------------------------------------------------------------------

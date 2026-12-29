@@ -90,9 +90,7 @@ end
 function FR.HearthUnusable(e)
 	if not FR:Get("hearthFallback") then return false end
 	if FR.BindVerdict(e.area, e.place) == false then return true end
-	local start, duration = FR.Cooldown("item", 6948)
-	if start and duration and duration > 0 and start + duration - GetTime() > 2 then return true end
-	return false
+	return (FR.CooldownLeft("item", 6948) or 0) > 2
 end
 
 -- /fr bind: what the game and the guide say about the hearthstone (for bug reports).

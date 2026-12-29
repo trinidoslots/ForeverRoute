@@ -124,3 +124,200 @@ test("the settings never touch the game's options window", function()
 	eq("nothing blocked", W.blocked, nil)
 	eq("errors", ErrorCount(), 0)
 end)
+
+-- 3. Guide rules --------------------------------------------------------------------------------------------------------------
+
+test(".train spell,1 passes the step when the spell is known", function()
+	W.spells[772] = true
+	Open("step\n.train 772,1\n+Learn Rend\nstep\n+Next")
+	At(2)
+	W.spells[772] = nil
+	Open("step\n.train 772,1\n+Learn Rend\nstep\n+Next")
+	At(1, "not known")
+	W.spells[772] = true
+	Fire("LEARNED_SPELL_IN_TAB") At(2, "learned")
+end)
+
+test(".train spell,3 passes the step when the spell is not known", function()
+	Open("step\n.train 772,3\n+Use Rend\nstep\n+Next")
+	At(2)
+	W.spells[772] = true
+	Open("step\n.train 772,3\n+Use Rend\nstep\n+Next")
+	At(1, "known")
+	Open("step\n.train 100 >> Learn Charge\nstep\n+Next")
+	At(1, "a plain .train line waits")
+	W.spells[100] = true
+	Fire("LEARNED_SPELL_IN_TAB") At(2, "a plain .train line is done")
+end)
+
+test("a spell only the older function knows counts", function()
+	IsPlayerSpell = function(id) return id == 5 end
+	FR = nil
+	for _, f in ipairs({ "Core.lua" }) do LoadAddonFile(f) end
+	eq("known", ns.FR.SpellKnown(5), true)
+	eq("not known", ns.FR.SpellKnown(6), false)
+end)
+
+test(".collect of an item that starts a quest is done with the quest", function()
+	Open("step\n.collect 1307,1,123\n.accept 123 >> Accept" .. STOP)
+	At(1)
+	W.bags[1307] = 1
+	Fire("BAG_UPDATE_DELAYED") At(1, "item found, quest not taken")
+	W.bags[1307], W.quests[123] = nil, { title = "Q" }
+	Fire("QUEST_ACCEPTED", 123) At(2, "quest taken, item used up")
+	-- the item in an earlier step than the quest
+	W.quests[123] = { title = "Q" }
+	Open("step\n.collect 1307,1,123\nstep\n.accept 123 >> Accept" .. STOP)
+	At(3, "had the quest already")
+end)
+
+test(".collect for a quest you are on waits for the items", function()
+	W.quests[756] = { title = "Totem", objectives = { { text = "Claws: 0/6", finished = false } } }
+	Open("step\n.accept 756 >> Accept\nstep\n.collect 4802,6,756 >> Collect 6 claws" .. STOP)
+	At(2)
+	W.bags[4802] = 6
+	Fire("BAG_UPDATE_DELAYED") At(3)
+end)
+
+test(".accept quest,1 is not accepted automatically", function()
+	Open("step\n.accept 100,1 >> Accept (starts an escort)" .. STOP)
+	Talk("QUEST_DETAIL", 1, "Giver", 100)
+	eq("left to the player", Called("AcceptQuest"), false)
+	Open("step\n.accept 200 >> Accept" .. STOP)
+	Talk("QUEST_DETAIL", 1, "Giver", 200)
+	eq("a normal quest is accepted", Called("AcceptQuest"), true)
+end)
+
+test(".subzone area,2 is done inside the dungeon", function()
+	W.areas[2437] = "Ragefire Chasm"
+	Open("step\n.subzone 2437,2 >> Enter the dungeon\nstep\n+Next")
+	W.subzone = "Ragefire Chasm"
+	Fire("ZONE_CHANGED") At(1, "at the entrance")
+	W.subzone, W.zone, W.map = "", "Ragefire Chasm", nil
+	Fire("ZONE_CHANGED_NEW_AREA") At(2, "inside")
+	-- without the flag: the zone's name counts as well
+	W.zone, W.map = "Undercity", 1458
+	W.areas[1497] = "Undercity"
+	Open("step\n.subzone 1497 >> Go to Undercity\nstep\n+Next")
+	At(2, "zone name")
+end)
+
+test(".subzoneskip area,2 passes the step inside only", function()
+	W.areas[2437] = "Ragefire Chasm"
+	W.zone = "Ragefire Chasm"
+	Open("step\n.subzoneskip 2437,2\n+Walk to the entrance\nstep\n+Next")
+	At(1, "map known")
+	W.map = nil
+	Fire("ZONE_CHANGED_NEW_AREA") At(2, "inside")
+end)
+
+test(".skill reads professions in every language", function()
+	W.skills = { { "Professions" }, { "First Aid", 80 }, { "Cooking", 40 } }
+	eq("firstaid", FR.SkillRank("firstaid"), 80)
+	eq("cooking", FR.SkillRank("cooking"), 40)
+	eq("not learned", FR.SkillRank("alchemy"), 0)
+	W.spellNames[3273], W.spellNames[2550] = "Erste Hilfe", "Kochkunst"
+	W.professionNames[762] = "Reiten"
+	W.skills = { { "Berufe" }, { "Erste Hilfe", 75 }, { "Kochkunst", 50 }, { "Reiten", 75 } }
+	eq("German first aid", FR.SkillRank("firstaid"), 75)
+	eq("German cooking", FR.SkillRank("cooking"), 50)
+	eq("German riding", FR.SkillRank("riding"), 75)
+	Open("step\n.skill firstaid,<80,1\n+Bandages\nstep\n.skill firstaid,80 >> Get 80\nstep\n+Next")
+	At(2)
+	W.skills[2][2] = 80
+	Fire("SKILL_LINES_CHANGED") At(3)
+end)
+
+test(".skill does not skip while the skill list is not loaded", function()
+	W.skills = {}
+	Open("step\n.skill firstaid,<1,1\n+Bandages\nstep\n+Next")
+	At(1)
+	W.skills = { { "Weapon Skills" }, { "Axes", 50 } }
+	Fire("SKILL_LINES_CHANGED") At(2)
+end)
+
+test(".deathskip is hidden in hardcore mode", function()
+	Open("step\n.deathskip >> Die and respawn\nstep\n+Next")
+	eq("two steps", #FR.current.steps, 2)
+	W.hardcore = true
+	Open("step\n.deathskip >> Die and respawn\nstep\n+Next")
+	eq("one step", #FR.current.steps, 1)
+end)
+
+test(".maxlevel 14,label goes on at the label", function()
+	local text = "step\n+Start\nstep\n#optional\n.maxlevel 14,after\nstep\n+Low level work\nstep\n+More\nstep\n#label after\n+After"
+	W.level = 14
+	Open(text)
+	FR:ToggleGoal(FR:GetStep().elements[1]) At(3, "level 14")
+	W.level = 15
+	Open(text)
+	FR:ToggleGoal(FR:GetStep().elements[1]) At(5, "level 15")
+	-- levelling up while such a step is open
+	W.level = 14
+	Open("step\n.maxlevel 14,after\n+Work\nstep\n+More\nstep\n#label after\n+After")
+	At(1)
+	W.level = 15
+	Fire("PLAYER_LEVEL_UP", 15) At(3, "level up")
+	-- a label that is not there: the step stays
+	Open("step\n.maxlevel 14,nowhere\n+Work\nstep\n+Next")
+	At(1, "no such label")
+	Open("step\n.maxlevel 14\n+Work\nstep\n+Next")
+	At(2, "without a label")
+end)
+
+test(".complete quest,objective,4 needs four only", function()
+	W.quests[818] = { title = "Q", objectives = { { text = "Scorpid slain: 3/10", finished = false, numFulfilled = 3, numRequired = 10 } } }
+	Open("step\n.complete 818,1,4\nstep\n.complete 818,1" .. STOP)
+	At(1)
+	W.quests[818].objectives[1] = { text = "Scorpid slain: 4/10", finished = false, numFulfilled = 4, numRequired = 10 }
+	Fire("QUEST_LOG_UPDATE") At(2)
+	W.quests[818].objectives[1].numFulfilled = nil
+	eq("count from the text", FR.ObjectiveCount and FR.ObjectiveCount(818, 1), 4)
+end)
+
+test(".home area is done when the hearthstone is set there", function()
+	W.areas[415] = "Astranaar"
+	W.bind = "Orgrimmar"
+	Open("step\n.home 415 >> Set your Hearthstone to Astranaar\nstep\n+Next")
+	At(1)
+	W.bind = "Astranaar"
+	Fire("HEARTHSTONE_BOUND") At(2)
+	Open("step\n.home 415 >> Set your Hearthstone to Astranaar\nstep\n+Next")
+	At(2, "set there before")
+end)
+
+test("Astral Recall counts as the hearthstone", function()
+	Open("step\n.hs >> Hearth to Orgrimmar\nstep\n+Next")
+	At(1)
+	Fire("UNIT_SPELLCAST_SUCCEEDED", "player", "cast", 556) At(2)
+	W.cooldowns.item6948 = { W.now, 1800 }
+	Open("step\n.cooldown item,6948,>2\n+Hearth\nstep\n+Next")
+	At(2, "hearthstone cooling down")
+	W.spells[556] = true
+	Open("step\n.cooldown item,6948,>2\n+Hearth\nstep\n+Next")
+	At(1, "Astral Recall ready")
+	W.cooldowns.spell556 = { W.now, 900 }
+	Open("step\n.cooldown item,6948,>2\n+Hearth\nstep\n+Next")
+	At(2, "both cooling down")
+end)
+
+test("worn items count as had", function()
+	W.equipped[10] = true
+	Open("step\n.collect 10,1\nstep\n.itemcount 10,<1\n+Get it\nstep\n+Next")
+	At(3)
+end)
+
+test("#xprate ranges", function()
+	Open("step\n#xprate 1.49-1.59\n+Fast\nstep\n#xprate <1.5\n+Normal\nstep\n#xprate >1.49\n+Fast\nstep\n#xprate 1-1.2\n+Normal")
+	eq("steps", #FR.current.steps, 2)
+end)
+
+test(".turnin -quest,1 is passed while the quest is not complete", function()
+	W.quests[2930] = { title = "Q", complete = false }
+	Open("step\n.turnin -2930,1 >> Turn in" .. STOP)
+	At(2)
+	W.quests[2930].complete = true
+	Fire("QUEST_LOG_UPDATE") Tick(1)
+	Open("step\n.turnin -2930,1 >> Turn in" .. STOP)
+	At(1, "complete")
+end)

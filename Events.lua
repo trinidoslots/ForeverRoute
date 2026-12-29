@@ -27,7 +27,8 @@ local PROGRESS = {
 	"BAG_UPDATE_COOLDOWN",
 }
 
-local HEARTHSTONE = { [8690] = true }
+-- Hearthstone, Astral Recall and the two other hearthstones RestedXP counts.
+local HEARTHSTONE = { [8690] = true, [556] = true, [348699] = true, [184871] = true }
 
 -- Flights ------------------------------------------------------------------------------
 -- The game does not always tell that a flight started the moment control is lost (UnitOnTaxi is

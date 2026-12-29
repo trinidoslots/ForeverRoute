@@ -78,6 +78,8 @@ end
 
 -- Element state ----------------------------------------------------------------------------
 
+local function HasFlag(flags, bit) return math.floor((flags or 0) / bit) % 2 == 1 end
+
 local function CurrentMap()
 	if not (C_Map and C_Map.GetBestMapForUnit) then return nil end
 	local ok, id = pcall(C_Map.GetBestMapForUnit, "player")
@@ -118,6 +120,20 @@ local function AreaName(id)
 	end
 end
 FR.AreaName = AreaName   -- Hearth.lua
+
+-- Is the player in one of the areas (sub zone or zone) of a ".subzone" / ".subzoneskip" line? The flags: Parser.lua, ZoneCond.
+local function InArea(ids, flags)
+	if HasFlag(flags, 2) and CurrentMap() ~= nil then return false end
+	local sub, zone = FR.SafeText(GetSubZoneText), FR.SafeText(GetZoneText)
+	for _, id in ipairs(ids) do
+		local name = AreaName(id)
+		if name and name ~= "" and (name == sub or name == zone) then return true end
+	end
+	return false
+end
+
+-- Is a ".subzone" line done? (Flag 1: when you are not there.)
+local function SubzoneReached(e) return InArea(e.areas, e.flags) ~= HasFlag(e.flags, 1) end
 
 local function LevelReached(e)
 	local level = UnitLevel("player") or 1
@@ -278,11 +294,14 @@ function FR:GameState(step, e)
 		if FR.IsQuestCompleted(e.qid) then return true, true end
 		-- ".turnin -id": nothing to hand in when the quest is not in the log.
 		if e.skipIfMissing and not FR.IsOnQuest(e.qid) then return true, true end
+		if e.skipIfIncomplete and not FR.IsQuestReady(e.qid) then return true, true end
 		return false, true
 	end
 	if k == "complete" then
 		if FR.IsQuestCompleted(e.qid) or FR.IsQuestReady(e.qid) then return true, true end
 		local done = FR.ObjectiveDone(e.qid, e.obj, e.hint)
+		-- ".complete quest,objective,4": four are enough here.
+		if done == false and e.need then done = (FR.ObjectiveCount(e.qid, e.obj, e.hint) or 0) >= e.need end
 		if done ~= nil then return done, true end
 		if e.skipIfMissing and not FR.IsOnQuest(e.qid) then return true, true end
 		return false, true
@@ -291,6 +310,8 @@ function FR:GameState(step, e)
 		if e.qid and not e.ignoreTurnIn and (FR.IsQuestCompleted(e.qid) or FR.IsQuestReady(e.qid)) then
 			return true, true
 		end
+		-- An item that starts the quest: it is gone once you have the quest (Parser.lua, MarkQuestStarters).
+		if e.startsQuest and FR.IsOnQuest(e.qid) then return true, true end
 		-- With RestedXP flag 4: done once the tracked objectives are done.
 		if e.objs then
 			local all = true
@@ -299,7 +320,7 @@ function FR:GameState(step, e)
 			end
 			if all then return true, true end
 		end
-		return FR.ItemCount(e.item) >= (e.count or 1), true
+		return FR.ItemsHad(e.item) >= (e.count or 1), true
 	end
 	if k == "manual" and UsedItemEquipped(step) then return true, true end
 	if k == "blasted" then local _, done = FR.BlastedNeeds(); return done, true end
@@ -310,6 +331,7 @@ function FR:GameState(step, e)
 	end
 	if k == "xp" then return LevelReached(e), true end
 	if k == "train" then return AnySpellKnown(e.spells), true end
+	if k == "home" and e.area and FR.BindVerdict and FR.BindVerdict(e.area) == true then return true, true end
 	if k == "equip" then
 		local eq = FR.ItemEquipped(e.item)
 		if eq == nil then return false, false end
@@ -318,10 +340,7 @@ function FR:GameState(step, e)
 	if k == "destroy" then return FR.ItemCount(e.item) == 0, true end
 	if k == "abandon" then return not FR.IsOnQuest(e.qid), true end
 	if k == "zone" then return InZone(e.mapID), true end
-	if k == "subzone" then
-		local name = AreaName(e.area)
-		return name ~= nil and FR.SafeText(GetSubZoneText) == name, true
-	end
+	if k == "subzone" then return SubzoneReached(e), true end
 	if k == "skill" then
 		local rank = FR.SkillRank(e.skill)
 		if rank == nil then return false, false end
@@ -363,7 +382,12 @@ local function CondFails(e)
 	elseif c == "xp" then
 		return LevelReached(e) ~= e.reverse
 	elseif c == "maxlevel" then
+		-- With a label that is not in this guide (its step does not show) the line does nothing, like in RestedXP.
+		if e.ref and not (FR.current and FR.current.labels and FR.current.labels[e.ref]) then return false end
 		return (UnitLevel("player") or 1) > e.level
+	elseif c == "train" then
+		local known = FR.SpellKnown(e.spells[1])
+		return known ~= nil and known ~= e.reverse
 	elseif c == "istrained" then
 		return AnySpellKnown(e.spells)
 	elseif c == "skill" then
@@ -372,7 +396,7 @@ local function CondFails(e)
 		return (rank >= e.level) ~= e.reverse
 	elseif c == "itemcount" then
 		local n = 0
-		for _, id in ipairs(e.items) do n = n + FR.ItemCount(id) end
+		for _, id in ipairs(e.items) do n = n + FR.ItemsHad(id) end
 		local ok
 		if e.op == "<" then ok = (e.eq and n <= e.total) or (not e.eq and n < e.total)
 		elseif e.op == ">" then ok = (e.eq and n >= e.total) or (not e.eq and n > e.total)
@@ -399,10 +423,8 @@ local function CondFails(e)
 			end
 			return not ok
 	elseif c == "cooldown" then
-		local start, duration = FR.Cooldown(e.ctype, e.id)
-		if not (start and duration) then return false end
-		local left = (start + duration) - GetTime()
-		if left < 0 then left = 0 end
+		local left = FR.CooldownLeft(e.ctype, e.id)
+		if not left then return false end
 		if e.less then return left < e.seconds end
 		return left > e.seconds
 	elseif c == "bindlocation" then
@@ -434,9 +456,7 @@ local function CondFails(e)
 		local m = GetMoney and GetMoney() or 0
 		return (m >= e.copper) == e.above
 	elseif c == "subzoneskip" then
-		local sub, hit = FR.SafeText(GetSubZoneText), false
-		for _, id in ipairs(e.ids) do if sub ~= "" and AreaName(id) == sub then hit = true end end
-		return hit ~= e.reverse
+		return InArea(e.ids, e.flags) ~= e.reverse
 	elseif c == "fbnear" then
 		-- The generated hearthstone / flight fallback steps (Parser.lua) only show once the step they stand
 		-- in for is the one you are on or the next (FR.FallbackNear, below).
@@ -596,6 +616,7 @@ local COND_TEXT = {
 	maxlevel = function(e) return "you are above level " .. tostring(e.level) end,
 	xp = function(e) return e.reverse and "level not reached yet" or "level already reached" end,
 	istrained = function() return "spell already learned" end,
+	train = function(e) return e.reverse and "spell not learned" or "spell already learned" end,
 	skill = function(e) return e.reverse and "skill level too low" or "skill level already reached" end,
 	itemcount = function() return "item count does not fit" end,
 	money = function() return "money does not fit" end,
@@ -840,12 +861,7 @@ local function LatchStep(self, step, ghost)
 		if not e.cond and not self:IsMarked(step, e) and not self:IsUnticked(step, e) then
 			if e.kind == "zone" or e.kind == "subzone" then
 				local here
-				if e.kind == "zone" then
-					here = InZone(e.mapID)
-				else
-					local name = AreaName(e.area)
-					here = name ~= nil and FR.SafeText(GetSubZoneText) == name
-				end
+				if e.kind == "zone" then here = InZone(e.mapID) else here = SubzoneReached(e) end
 				if here then self:SetMarked(step, e, true) end
 			elseif e.kind == "goto" and e.arrive and e.wp and e.wp.radius and not ghost and self:Get("autoArrive") then
 				if self:ResolveWaypoint(e.wp) then
@@ -1014,6 +1030,18 @@ local function FinishedCandidate(self, s)
 	return finished
 end
 
+-- ".maxlevel 14,label" in step `i`: above that level the guide goes on at the step with the label. Its number, or nil.
+local function JumpTarget(self, g, i)
+	local s = g.steps[i]
+	if not s or self.revisit[s] or self:IsManuallySkipped(s) then return nil end
+	for _, e in ipairs(s.elements) do
+		if e.cond == "maxlevel" and e.ref and (UnitLevel("player") or 1) > e.level then
+			local t = g.labels and g.labels[e.ref]
+			if t and t > i then return t, e.level end
+		end
+	end
+end
+
 -- Moves to the next step that still needs doing. Side steps are passed over
 -- (they show up above the current step instead).
 function FR:SkipForward(includeCurrent)
@@ -1025,6 +1053,14 @@ function FR:SkipForward(includeCurrent)
 	-- may have missed are announced with a way back (FR.passNotice, shown by UI.lua). Not when a guide
 	-- is opened (includeCurrent): then every finished step in front of you would count.
 	local told = {}
+	local function Jump(from)
+		local t, level = JumpTarget(self, g, from)
+		if t and not includeCurrent and self:Get("autoPassNotice") then
+			self:Print(string.format(FR.L["Skipped ahead to step %d: you are above level %d."], t, level))
+		end
+		return t
+	end
+	if auto and not includeCurrent then i = Jump(self.stepIndex) or i end
 	while g.steps[i] do
 		local s = g.steps[i]
 		if IsSideStep(s) then
@@ -1035,6 +1071,7 @@ function FR:SkipForward(includeCurrent)
 				self:RecordStep(s, how, nil, minor)
 				if notable then told[#told + 1] = s end
 			end
+			i = (Jump(i) or i + 1) - 1
 		else
 			break
 		end
