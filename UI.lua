@@ -1857,7 +1857,9 @@ FR.perf = { n = 0, total = 0, max = 0, last = 0 }
 local rawUpdateUI = FR.UpdateUI
 function FR:UpdateUI(...)
 	local start = debugprofilestop and debugprofilestop()
+	self:ShareAnswers(true)
 	FR.Safe("window", rawUpdateUI, self, ...)
+	self:ShareAnswers(false)
 	if start then
 		local dt = debugprofilestop() - start
 		local p = self.perf

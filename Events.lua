@@ -178,8 +178,27 @@ local function OnLogin()
 	FR:Print(string.format(FR.L["v%s loaded, %d guides. Type %s for commands."], FR.version, #FR.guides, "|cffffd100/fr help|r"))
 end
 
+-- Cooldown events come in bursts during a fight: at most one update every COOLDOWN_GAP seconds for them.
+local COOLDOWN_GAP = 2
+local cooldownAt, cooldownWaits = -COOLDOWN_GAP, false
+local function CooldownRefresh()
+	cooldownWaits, cooldownAt = false, GetTime()
+	FR:QueueRefresh()
+end
+local function OnCooldownEvent()
+	if cooldownWaits then return end
+	local wait = cooldownAt + COOLDOWN_GAP - GetTime()
+	if wait <= 0 then CooldownRefresh() return end
+	cooldownWaits = true
+	C_Timer.After(wait, CooldownRefresh)
+end
+
 local function HandleEvent(event, ...)
 	local arg1 = ...
+	if event == "BAG_UPDATE_COOLDOWN" then
+		OnCooldownEvent()
+		return
+	end
 	if event == "PLAYER_LOGIN" then
 		OnLogin()
 		return

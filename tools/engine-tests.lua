@@ -383,3 +383,31 @@ test("quests under a collapsed header are in the log", function()
 	for _, q in ipairs(FR.LoggedQuests()) do if q.id == 100 and q.complete then n = n + 1 end end
 	eq("listed", n, 1)
 end)
+
+-- 5. Speed -----------------------------------------------------------------------------------------------------------------
+
+test("cooldown events update the window every 2 seconds at most", function()
+	Open("step\n.cooldown item,6948,>2\n+Hearth\nstep\n+Next")
+	Tick(10)
+	local before = W.updates
+	for _ = 1, 100 do Fire("BAG_UPDATE_COOLDOWN") Tick(0.1) end
+	eq("few updates in 10 seconds", W.updates - before <= 6, true)
+	W.cooldowns.item6948 = { W.now, 1800 }
+	Fire("BAG_UPDATE_COOLDOWN") At(2, "the last event is not lost")
+end)
+
+test("one window update works everything out once and keeps nothing", function()
+	Open("step\n#completewith next\n+Side\nstep\n+Main\nstep\n+Next")
+	FR:ShareAnswers(true)
+	eq("same list", FR:GetActiveSteps() == FR:GetActiveSteps(), true)
+	eq("both steps", #FR:GetActiveSteps(), 2)
+	local side, checks, state = FR.current.steps[1], 0, FR.ElementState
+	function FR:ElementState(...) checks = checks + 1 return state(self, ...) end
+	for _ = 1, 5 do eq("open", FR:IsStepFinished(side), false) end
+	eq("line checks", checks <= 1, true)
+	FR:ShareAnswers(false)
+	FR:SetMarked(side, side.elements[1], true)
+	FR.sideSeen = nil
+	eq("done right after the update", FR:IsStepFinished(side), true)
+	eq("the steps on screen too", #FR:GetActiveSteps(), 1)
+end)

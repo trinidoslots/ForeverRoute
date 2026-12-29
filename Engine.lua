@@ -848,6 +848,19 @@ function FR:GetActiveSteps()
 	return list
 end
 
+-- One window update asks the same things many times (window, step list, target buttons, map pins, route lines): which
+-- steps are on screen, is this step done, is it skipped. Between ShareAnswers(true) and (false) each of them is worked
+-- out once (UI.lua, FR:UpdateUI). Nothing changes during an update, and nothing is kept after it.
+local shared   -- nil, or { active = steps on screen, done = { [step] = bool }, skipped = { [step] = bool } }
+function FR:ShareAnswers(on) shared = on and { done = {}, skipped = {} } or nil end
+
+local rawActiveSteps = FR.GetActiveSteps
+function FR:GetActiveSteps()
+	if not shared then return rawActiveSteps(self) end
+	if not shared.active then shared.active = rawActiveSteps(self) end
+	return shared.active
+end
+
 -- Area lines (".zone" / ".subzone") are read from where you stand, so they went back to open when
 -- you left the area; arrival lines ("Enter Thunder Bluff", "Travel up the mountain") only count once
 -- they are marked. Everything that is reached is saved as a mark the moment it is seen, so it stays
@@ -900,6 +913,7 @@ function FR:BreakStep(step, err)
 	if not step or self.brokenSteps[step] then return end
 	self.brokenSteps[step] = true
 	self.unavail[step] = nil
+	if shared then shared.done[step], shared.skipped[step] = nil, nil end
 	step.elements = { { idx = 0, textOnly = true,
 		text = "|cffff5555" .. FR.L["This step has an error. Press Next to go on, /fr errors shows it."] .. "|r" } }
 	step.level, step.empty, step.blank = nil, nil, nil
@@ -931,13 +945,19 @@ end
 local rawSkipped, rawDone, rawReason = FR.IsStepSkipped, FR.IsStepDone, FR.FinishReason
 
 function FR:IsStepSkipped(step, depth)
+	if shared and shared.skipped[step] ~= nil then return shared.skipped[step] end
 	local ok, r = self:TryStep(step, rawSkipped, self, step, depth)
-	return ok and r or false
+	r = ok and r or false
+	if shared and ok then shared.skipped[step] = r end
+	return r
 end
 
 function FR:IsStepDone(step)
+	if shared and shared.done[step] ~= nil then return shared.done[step] end
 	local ok, r = self:TryStep(step, rawDone, self, step)
-	return ok and r or false
+	r = ok and r or false
+	if shared and ok then shared.done[step] = r end
+	return r
 end
 
 function FR:FinishReason(step)
